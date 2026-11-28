@@ -637,6 +637,7 @@ function Invoke-AgentWebDownload {
         Invoke-WithProcessEnvironment -Values @{
             SHELLOSSUS_API_KEY = $null
             OPENAI_API_KEY = $null
+            SHELLOSSUS_EXTRA_HEADERS = $null
         } -Action {
             $currentUrl = $Uri
             for ($hop = 0; $hop -le $MaxRedirects; $hop++) {
@@ -699,6 +700,7 @@ function Invoke-AgentWebDownload {
             $proc = Invoke-WithProcessEnvironment -Values @{
                 SHELLOSSUS_API_KEY = $null
                 OPENAI_API_KEY = $null
+                SHELLOSSUS_EXTRA_HEADERS = $null
                 SHELLOSSUS_WEB_DOWNLOAD_URI = $Uri
                 SHELLOSSUS_WEB_DOWNLOAD_FILE = $OutFile
                 SHELLOSSUS_WEB_MAX_REDIRECTS = [string]$MaxRedirects

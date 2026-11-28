@@ -235,6 +235,14 @@ try {
             $legacyReport = $legacyOutput | ConvertFrom-Json
             Assert-True ($LASTEXITCODE -eq 0 -and (Get-DoctorCheck $legacyReport 'key_storage').status -eq 'warn') 'Doctor did not warn about a legacy key with broad read permissions.'
             Assert-True ((Get-DoctorCheck $legacyReport 'endpoint').status -eq 'pass' -and $legacyOutput -notlike '*doctor-secret-key*') 'Doctor discarded or exposed the legacy key.'
+
+            $extraSecretCfg = Join-Path $envData.TestRoot 'doctor-extra-secret.env'
+            Set-Content -LiteralPath $extraSecretCfg -Value "SHELLOSSUS_BASE_URL=`"http://127.0.0.1/v1`"`nSHELLOSSUS_MODEL=`"local-model`"`nSHELLOSSUS_EXTRA_HEADERS={`"X-Proxy-Token`":`"broad-secret-header-99`"}" -Encoding Ascii
+            Set-ItemProperty -LiteralPath $extraSecretCfg -Name UnixFileMode -Value 420
+            $extraSecretOut = & $entryPoint -Doctor -ConfigPath $extraSecretCfg -Workspace $workspacePath -NoSession -Mode json
+            $extraSecretRep = $extraSecretOut | ConvertFrom-Json
+            $extraKeyStorage = Get-DoctorCheck $extraSecretRep 'key_storage'
+            Assert-True ($LASTEXITCODE -eq 0 -and $null -ne $extraKeyStorage -and $extraKeyStorage.status -eq 'warn' -and ($extraSecretOut -notlike '*broad-secret-header-99*')) "Doctor did not warn on broad permissions for secret SHELLOSSUS_EXTRA_HEADERS or leaked secret: $extraSecretOut"
         }
         Set-Content -LiteralPath $cliConfig -Value 'INVALID_CONFIG=doctor-secret-key' -Encoding Ascii
         $cliOutput = & $entryPoint -Doctor -ConfigPath $cliConfig -Workspace $blockedPath -NoSession -Mode json

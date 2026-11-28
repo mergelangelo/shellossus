@@ -363,6 +363,26 @@ function Read-AgentApiKey {
     }
 }
 
+function Test-AgentConfigHasSecrets {
+    param($Config)
+    if ($null -eq $Config) { return $false }
+    $apiKeyVal = if ($Config -is [hashtable]) { $Config['SHELLOSSUS_API_KEY'] } else { $Config.SHELLOSSUS_API_KEY }
+    if ($apiKeyVal) { return $true }
+    $ehVal = if ($Config -is [hashtable]) {
+        if ($Config.ContainsKey('SHELLOSSUS_EXTRA_HEADERS')) { $Config['SHELLOSSUS_EXTRA_HEADERS'] } else { $null }
+    }
+    else {
+        $Config.SHELLOSSUS_EXTRA_HEADERS
+    }
+    if ($ehVal) {
+        $ehStr = [string]$ehVal
+        if ($ehStr -match '(?i)"[^"]*(?:key|token|secret|auth|pass|cookie|cred)[^"]*"\s*:\s*"[^"]{6,}"') {
+            return $true
+        }
+    }
+    return $false
+}
+
 function Save-AgentConfig {
     param([string]$Path, $Config)
     $lines = @('# shellossus settings. Contains an API key: do not commit or share.')
@@ -390,14 +410,7 @@ function Save-AgentConfig {
             }
         }
     }
-    $hasSecretExtraHeaders = $false
-    if ($Config.ContainsKey('SHELLOSSUS_EXTRA_HEADERS') -and $Config['SHELLOSSUS_EXTRA_HEADERS']) {
-        $ehStr = [string]$Config['SHELLOSSUS_EXTRA_HEADERS']
-        if ($ehStr -match '(?i)"[^"]*(?:key|token|secret|auth|pass|cookie|cred)[^"]*"\s*:\s*"[^"]{6,}"') {
-            $hasSecretExtraHeaders = $true
-        }
-    }
-    $hasSecrets = [bool]($Config.SHELLOSSUS_API_KEY -or $hasSecretExtraHeaders)
+    $hasSecrets = Test-AgentConfigHasSecrets -Config $Config
     $Path = Format-ConfigPath -Path $Path
     if ($hasSecrets -and ($Path -match '^[\\/]{2}' -or (Test-PathHasReparsePoint -Path $Path))) {
         throw 'Choose a local config path without reparse points or use SHELLOSSUS_API_KEY from the environment.'
@@ -7820,6 +7833,7 @@ function Invoke-AgentWebDownload {
         Invoke-WithProcessEnvironment -Values @{
             SHELLOSSUS_API_KEY = $null
             OPENAI_API_KEY = $null
+            SHELLOSSUS_EXTRA_HEADERS = $null
         } -Action {
             $currentUrl = $Uri
             for ($hop = 0; $hop -le $MaxRedirects; $hop++) {
@@ -7882,6 +7896,7 @@ function Invoke-AgentWebDownload {
             $proc = Invoke-WithProcessEnvironment -Values @{
                 SHELLOSSUS_API_KEY = $null
                 OPENAI_API_KEY = $null
+                SHELLOSSUS_EXTRA_HEADERS = $null
                 SHELLOSSUS_WEB_DOWNLOAD_URI = $Uri
                 SHELLOSSUS_WEB_DOWNLOAD_FILE = $OutFile
                 SHELLOSSUS_WEB_MAX_REDIRECTS = [string]$MaxRedirects
@@ -15972,8 +15987,13 @@ if (-not $LibraryOnly) {
         }
     }
     $keyStorageWarning = ''
-    if ($config.SHELLOSSUS_API_KEY -and -not (Test-AgentConfigPrivacy -Path $script:AgentConfigPath)) {
-        $keyStorageWarning = 'The saved API key is plaintext and config privacy could not be verified. Move settings to a private location or use SHELLOSSUS_API_KEY from the environment.'
+    if ((Test-AgentConfigHasSecrets -Config $config) -and -not (Test-AgentConfigPrivacy -Path $script:AgentConfigPath)) {
+        $keyStorageWarning = if ($config.SHELLOSSUS_API_KEY) {
+            'The saved API key is plaintext and config privacy could not be verified. Move settings to a private location or use SHELLOSSUS_API_KEY from the environment.'
+        }
+        else {
+            'Saved secret extra headers are plaintext and config privacy could not be verified. Move settings to a private location or use SHELLOSSUS_EXTRA_HEADERS from the environment.'
+        }
         if (-not $Doctor) {
             if ($script:OutputMode -eq 'json') {
                 Write-AgentJsonEvent -EventType 'diagnostics' -Payload @{ check = 'key_storage'; status = 'warn'; message = $keyStorageWarning }

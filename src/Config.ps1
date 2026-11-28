@@ -115,6 +115,26 @@ function Read-AgentApiKey {
     }
 }
 
+function Test-AgentConfigHasSecrets {
+    param($Config)
+    if ($null -eq $Config) { return $false }
+    $apiKeyVal = if ($Config -is [hashtable]) { $Config['SHELLOSSUS_API_KEY'] } else { $Config.SHELLOSSUS_API_KEY }
+    if ($apiKeyVal) { return $true }
+    $ehVal = if ($Config -is [hashtable]) {
+        if ($Config.ContainsKey('SHELLOSSUS_EXTRA_HEADERS')) { $Config['SHELLOSSUS_EXTRA_HEADERS'] } else { $null }
+    }
+    else {
+        $Config.SHELLOSSUS_EXTRA_HEADERS
+    }
+    if ($ehVal) {
+        $ehStr = [string]$ehVal
+        if ($ehStr -match '(?i)"[^"]*(?:key|token|secret|auth|pass|cookie|cred)[^"]*"\s*:\s*"[^"]{6,}"') {
+            return $true
+        }
+    }
+    return $false
+}
+
 function Save-AgentConfig {
     param([string]$Path, $Config)
     $lines = @('# shellossus settings. Contains an API key: do not commit or share.')
@@ -142,14 +162,7 @@ function Save-AgentConfig {
             }
         }
     }
-    $hasSecretExtraHeaders = $false
-    if ($Config.ContainsKey('SHELLOSSUS_EXTRA_HEADERS') -and $Config['SHELLOSSUS_EXTRA_HEADERS']) {
-        $ehStr = [string]$Config['SHELLOSSUS_EXTRA_HEADERS']
-        if ($ehStr -match '(?i)"[^"]*(?:key|token|secret|auth|pass|cookie|cred)[^"]*"\s*:\s*"[^"]{6,}"') {
-            $hasSecretExtraHeaders = $true
-        }
-    }
-    $hasSecrets = [bool]($Config.SHELLOSSUS_API_KEY -or $hasSecretExtraHeaders)
+    $hasSecrets = Test-AgentConfigHasSecrets -Config $Config
     $Path = Format-ConfigPath -Path $Path
     if ($hasSecrets -and ($Path -match '^[\\/]{2}' -or (Test-PathHasReparsePoint -Path $Path))) {
         throw 'Choose a local config path without reparse points or use SHELLOSSUS_API_KEY from the environment.'
