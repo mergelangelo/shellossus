@@ -86,6 +86,7 @@ To avoid per-step cold starts and repeated AMSI/EDR rescans in long sessions, th
 
 In-process and worker-process subagents receive the **strict intersection** of the parent session's active tool permissions and the subagent role's `tools` filter (an empty intersection disables all tools).
 - `ReadOnly` subagents (`recon`, `audit`, `parallel[]` workers, or any subagent in a `ReadOnly` session) exclude `write_file`, `edit_file`, `delete_file`, `move_file`, `run_command`, `memory`, `todo`, and `ask_user` (plus `fetch_url` and `web_search` in non-interactive JSON mode when web access is not auto-approved).
+- In `ConstrainedLanguage` mode, `parallel[]` tasks execute sequentially in-process with the same `ReadOnly` clamping rather than spawning parallel worker subprocesses.
 - Recursive delegation is blocked (`run_agent` depth is capped at `1`).
 
 ---
@@ -94,7 +95,7 @@ In-process and worker-process subagents receive the **strict intersection** of t
 
 | Guardrail | Limit | Behavior When Reached |
 | :--- | :--- | :--- |
-| Tool calls per turn | `128` calls | Entire response batch is rejected before any call in it runs |
+| Tool calls per response / turn | `64` / response, `128` / turn | Entire response batch is rejected before any call in it runs |
 | Tool call arguments | `1 MiB` UTF-8 | Rejected prior to JSON parsing |
 | Batch edits (`edit_file`) | `64` edits / call | Rejected during argument validation |
 | Model HTTP response size | `8 MiB` | Worker terminated & response rejected before JSON/SSE parsing |
@@ -112,7 +113,7 @@ In-process and worker-process subagents receive the **strict intersection** of t
 ## Enterprise / Citrix / VDI Notes
 
 - **Zero System Mutation:** `shellossus` never alters `ExecutionPolicy`, `LanguageMode`, registry keys, or system security policies.
-- **Verified `ConstrainedLanguage` Support:** Tested in CI on Windows PowerShell 5.1 and cross-platform PowerShell 7 (`pwsh`), including dedicated child processes that lock `$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'` on line 1 prior to loading `shellossus.ps1`.
+- **Verified `ConstrainedLanguage` Support:** Tested in CI on Windows PowerShell 5.1 and cross-platform PowerShell 7 (`pwsh`), including dedicated child processes that lock `$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'` on line 1 prior to loading `shellossus.ps1`. Under `ConstrainedLanguage`, `parallel[]` subagents fall back to sequential `ReadOnly` in-process runs and live `-Stream` polling falls back from `FileStream` byte offsets to offset-sliced `Get-Content -Raw`.
 - **Pre-Flight Health Checks:** Run `shellossus -Doctor` (or `/doctor`) to validate runtime compatibility, endpoint connectivity, model visibility, and session directory ACLs without generating completions. Review local paths, base URLs, and model IDs in the output before sharing diagnostic logs externally.
 
 ### Integrity Verification & Authenticode Signing (WDAC / AppLocker)
