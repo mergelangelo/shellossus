@@ -373,6 +373,26 @@ function Write-AgentLiveStreamRollbackNotice {
 
 function Get-TuiMascotLines {
     param([string]$Mode = 'compact')
+    if ($script:NoColor) {
+        if ($Mode -eq 'full' -or $Mode -eq 'large') {
+            return @(
+                '      ########      ',
+                '  ################  ',
+                '  ####==----==####  ',
+                '####==        ==####',
+                '##==  @@    @@  ==##',
+                '##==..        ..==##',
+                '##  --########--  ##',
+                '  ################  '
+            )
+        }
+        return @(
+            '  .====.  ',
+            ' /#----#\ ',
+            ' |#o  o#| ',
+            '  \====/  '
+        )
+    }
     $topChar = [string][char]0x2580
     $botChar = [string][char]0x2584
     $rst = $script:Gm.Reset

@@ -377,6 +377,11 @@ try {
     Assert-True ($clPrefixPicked -eq 'v1') 'ConstrainedLanguage Invoke-TuiSelector prefix match failed.'
     $null = Set-AgentTheme -Name 'tokyo-night'
     Assert-True ($script:ActiveTheme -eq 'tokyo-night' -and $script:Gm.OscInit.Contains('#1a1b26')) 'ConstrainedLanguage Set-AgentTheme failed.'
+    $null = Set-AgentNoColor -Enabled $true
+    $clNoColorMascot = @(Get-TuiMascotLines -Mode 'compact') -join "`n"
+    $clNoColorBar = @(Format-TuiStatusBar -State $reloadedTreeState -Root $workspacePath -Model 'test-model' -UndoCount 0) -join "`n"
+    Assert-True (($script:Gm.Reset -ceq '') -and (-not $clNoColorMascot.Contains($script:Esc)) -and (-not $clNoColorBar.Contains($script:Esc))) 'ConstrainedLanguage Set-AgentNoColor failed.'
+    $null = Set-AgentNoColor -Enabled $false
     $null = Set-AgentTheme -Name 'gruvbox-material'
     $script:approval = 'WRITE'
 

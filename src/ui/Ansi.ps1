@@ -397,10 +397,15 @@ function Format-TuiStatusBar {
 function Write-TuiPromptFrame {
     param($State, [string]$Root, [string]$Model, [int]$UndoCount = 0)
     if ($script:OutputMode -eq 'json') { return }
-    $wsName = if ($Root) { Split-Path $Root -Leaf } else { 'workspace' }
-    if (-not $wsName) { $wsName = $Root }
-    $titleSeq = "$script:Esc]0;shellossus - $(Format-TuiText $wsName) [$(Format-TuiText $Model) | $($script:AgentPermission)]$script:Bel"
-    Write-Host ("`n" + $titleSeq) -NoNewline
+    if ($script:NoColor) {
+        Write-Host ''
+    }
+    else {
+        $wsName = if ($Root) { Split-Path $Root -Leaf } else { 'workspace' }
+        if (-not $wsName) { $wsName = $Root }
+        $titleSeq = "$script:Esc]0;shellossus - $(Format-TuiText $wsName) [$(Format-TuiText $Model) | $($script:AgentPermission)]$script:Bel"
+        Write-Host ("`n" + $titleSeq) -NoNewline
+    }
     foreach ($ln in @(Format-TuiStatusBar -State $State -Root $Root -Model $Model -UndoCount $UndoCount)) {
         Write-Host $ln
     }

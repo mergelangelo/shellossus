@@ -129,6 +129,9 @@ Tool permission mode: ReadOnly (inspection only), Ask (default: confirm writes, 
 .PARAMETER Theme
 Active 24-bit TrueColor theme ID: gruvbox-material (default), catppuccin-mocha, tokyo-night, dracula, nord, one-dark, rose-pine, kanagawa, or catppuccin-latte.
 
+.PARAMETER NoColor
+Disable ANSI color codes and terminal OSC escape sequences (also enabled automatically when the NO_COLOR environment variable is non-empty; pass -NoColor:$false to override).
+
 .PARAMETER ReasoningEffort
 Optional reasoning_effort hint (low, medium, high) sent to reasoning-capable models.
 
@@ -270,6 +273,7 @@ param(
     [string]$Temperature = $env:SHELLOSSUS_TEMPERATURE,
     [string]$Permission = 'Ask',
     [string]$Theme = $env:SHELLOSSUS_THEME,
+    [switch]$NoColor,
     [string]$ReasoningEffort = '',
     [string]$Prompt = '',
     [string]$Mode = 'text',
@@ -318,6 +322,9 @@ Remove-Variable -Name MaxTokens -Scope Script -ErrorAction SilentlyContinue
 $script:StartupTemperatureSpec = $Temperature
 $script:StartupTemperatureBound = ($PSBoundParameters.Keys -contains 'Temperature')
 Remove-Variable -Name Temperature -Scope Script -ErrorAction SilentlyContinue
+$script:StartupNoColorBound = ($PSBoundParameters.Keys -contains 'NoColor')
+$script:StartupNoColorValue = [bool]$NoColor
+Remove-Variable -Name NoColor -Scope Script -ErrorAction SilentlyContinue
 
 # Windows PowerShell 5.1 compatible. No downloaded executables or modules.
 # Auto-generated from src/*.ps1 by build.ps1. Edit files in src/ and run .\build.ps1.

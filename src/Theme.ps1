@@ -5,6 +5,7 @@ $script:Bel = [string][char]7
 $script:ActiveTheme = 'gruvbox-material'
 $script:ActiveThemeSpec = $null
 $script:OscThemeApplied = $false
+$script:NoColor = $false
 
 function Get-AgentThemesCatalog {
     return @(
@@ -251,6 +252,36 @@ function ConvertFrom-HexToRgbTriplet {
 
 function Build-TuiPalette {
     param($Spec)
+    if ($script:NoColor) {
+        return @{
+            Reset       = ''
+            Bg0         = ''
+            Bg1         = ''
+            BgDiffRed   = ''
+            BgDiffGreen = ''
+            Fg          = ''
+            Fg1         = ''
+            Red         = ''
+            BoldRed     = ''
+            Orange      = ''
+            BoldOrange  = ''
+            Yellow      = ''
+            BoldYellow  = ''
+            Green       = ''
+            BoldGreen   = ''
+            Aqua        = ''
+            BoldAqua    = ''
+            Blue        = ''
+            BoldBlue    = ''
+            Purple      = ''
+            BoldPurple  = ''
+            Grey0       = ''
+            Grey1       = ''
+            Grey2       = ''
+            OscInit     = ''
+            OscReset    = ''
+        }
+    }
     $bg0Rgb   = ConvertFrom-HexToRgbTriplet -Hex $Spec.bg0
     $bg1Rgb   = ConvertFrom-HexToRgbTriplet -Hex $Spec.bg1
     $bgRedRgb = ConvertFrom-HexToRgbTriplet -Hex $Spec.bg_diff_red
@@ -304,6 +335,21 @@ function Reset-AgentTerminalPalette {
     if ($script:Gm -and $script:Gm.OscReset) {
         Write-Host $script:Gm.OscReset -NoNewline
     }
+}
+
+function Resolve-AgentNoColorSetting {
+    param([bool]$Bound = $false, [bool]$Value = $false)
+    if ($Bound) { return [bool]$Value }
+    return ($null -ne $env:NO_COLOR -and ([string]$env:NO_COLOR).Length -gt 0)
+}
+
+function Set-AgentNoColor {
+    param([bool]$Enabled)
+    $script:NoColor = [bool]$Enabled
+    if ($script:ActiveThemeSpec) {
+        $script:Gm = Build-TuiPalette -Spec $script:ActiveThemeSpec
+    }
+    return $script:NoColor
 }
 
 function Set-AgentTheme {

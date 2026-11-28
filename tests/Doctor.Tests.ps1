@@ -195,7 +195,7 @@ try {
 
     # Exercise real startup and REPL routing with isolated config and mocked I/O.
     $savedEnvironment = @{}
-    $envNames = @('SHELLOSSUS_BASE_URL', 'SHELLOSSUS_MODEL', 'SHELLOSSUS_API_KEY', 'SHELLOSSUS_WORKSPACE', 'SHELLOSSUS_CONTEXT_WINDOW', 'SHELLOSSUS_COMPACT_THRESHOLD', 'SHELLOSSUS_REQUEST_TIMEOUT_SEC', 'SHELLOSSUS_STREAM', 'SHELLOSSUS_SEARCH_URL', 'SHELLOSSUS_AUTH_HEADER', 'SHELLOSSUS_MAX_TOKENS', 'SHELLOSSUS_TEMPERATURE', 'SHELLOSSUS_EXTRA_HEADERS')
+    $envNames = @('SHELLOSSUS_BASE_URL', 'SHELLOSSUS_MODEL', 'SHELLOSSUS_API_KEY', 'SHELLOSSUS_WORKSPACE', 'SHELLOSSUS_CONTEXT_WINDOW', 'SHELLOSSUS_COMPACT_THRESHOLD', 'SHELLOSSUS_REQUEST_TIMEOUT_SEC', 'SHELLOSSUS_STREAM', 'SHELLOSSUS_SEARCH_URL', 'SHELLOSSUS_AUTH_HEADER', 'SHELLOSSUS_MAX_TOKENS', 'SHELLOSSUS_TEMPERATURE', 'SHELLOSSUS_EXTRA_HEADERS', 'NO_COLOR')
     foreach ($envName in $envNames) {
         $savedEnvironment[$envName] = (Get-Item -LiteralPath ('Env:' + $envName) -ErrorAction SilentlyContinue).Value
         Remove-Item -LiteralPath ('Env:' + $envName) -ErrorAction SilentlyContinue
@@ -323,7 +323,7 @@ try {
         # Standalone -Help / -h / --help (text and JSON) and comment-based Get-Help work without requiring config, workspace, or network.
         $reqBeforeHelp = $global:ShellossusDoctorFixture.requests
         $helpTextOut = (& $entryPoint -Help -ConfigPath $cliConfig -Workspace $blockedPath | Out-String).Trim()
-        Assert-True ($helpTextOut.Contains("shellossus v$($script:AgentVersion)") -and $helpTextOut.Contains('QUICK START') -and $helpTextOut.Contains('Get-Help .\shellossus.ps1 -Detailed') -and $helpTextOut.Contains('SHELLOSSUS_CONTEXT_WINDOW') -and $helpTextOut.Contains('SHELLOSSUS_COMPACT_THRESHOLD') -and $helpTextOut.Contains('SHELLOSSUS_REQUEST_TIMEOUT_SEC') -and $helpTextOut.Contains('SHELLOSSUS_MAX_TOKENS') -and $helpTextOut.Contains('SHELLOSSUS_TEMPERATURE') -and (-not $helpTextOut.Contains('-LibraryOnly')) -and (-not $helpTextOut.Contains('-InternalWorker'))) "Unexpected -Help text output: '$helpTextOut'"
+        Assert-True ($helpTextOut.Contains("shellossus v$($script:AgentVersion)") -and $helpTextOut.Contains('QUICK START') -and $helpTextOut.Contains('Get-Help .\shellossus.ps1 -Detailed') -and $helpTextOut.Contains('-NoColor') -and $helpTextOut.Contains('NO_COLOR') -and $helpTextOut.Contains('SHELLOSSUS_CONTEXT_WINDOW') -and $helpTextOut.Contains('SHELLOSSUS_COMPACT_THRESHOLD') -and $helpTextOut.Contains('SHELLOSSUS_REQUEST_TIMEOUT_SEC') -and $helpTextOut.Contains('SHELLOSSUS_MAX_TOKENS') -and $helpTextOut.Contains('SHELLOSSUS_TEMPERATURE') -and (-not $helpTextOut.Contains('-LibraryOnly')) -and (-not $helpTextOut.Contains('-InternalWorker'))) "Unexpected -Help text output: '$helpTextOut'"
         $helpAliasOut = (& $entryPoint -h -ConfigPath $cliConfig -Workspace $blockedPath | Out-String).Trim()
         Assert-True ($helpAliasOut -ceq $helpTextOut) '-h alias output did not match -Help output.'
         $helpDoubleDashOut = (& $entryPoint --help -ConfigPath $cliConfig -Workspace $blockedPath | Out-String).Trim()
@@ -405,6 +405,34 @@ try {
             $badGwRep = Get-AgentDoctorReport -BaseUrl 'https://example.invalid/v1' -ModelId 'test-model' -ApiKey 'doctor-secret-key' -Workspace $workspacePath -NoSession -AuthHeaderSpec 'Bad Header' -MaxTokensSpec '-5' -TemperatureSpec '9.9' -ExtraHeadersSpec '{"X-Token":"leaked-secret-888\r\nBad: 1"}'
             $badGwJson = Write-AgentDoctorReport -Report $badGwRep -Mode json
             Assert-True ($badGwRep.failures -ge 4 -and $badGwRep.exit_code -eq 1 -and ($badGwJson -notlike '*leaked-secret-888*')) 'Doctor did not fail invalid gateway/generation settings or leaked raw header value.'
+
+            # Standalone -NoColor and NO_COLOR disable ANSI/OSC output across -Doctor, -Mascot, and REPL; -NoColor:$false overrides NO_COLOR.
+            $ncDocText = ((& $entryPoint -Doctor -NoColor -ConfigPath $validTimeoutCfg -Workspace $workspacePath -NoSession 6>&1) | ForEach-Object { [string]$_ }) -join "`n"
+            Assert-True ($LASTEXITCODE -eq 0 -and $ncDocText.Contains('Shellossus doctor') -and (-not $ncDocText.Contains($script:Esc))) "Standalone -Doctor -NoColor emitted ANSI escapes: $ncDocText"
+            $ncMascotText = ((& $entryPoint -Mascot -NoColor -ConfigPath $validTimeoutCfg -Workspace $workspacePath 6>&1) | ForEach-Object { [string]$_ }) -join "`n"
+            Assert-True ($ncMascotText.Contains('Shellossus Mascot') -and $ncMascotText.Contains('The Armored Colossus') -and (-not $ncMascotText.Contains($script:Esc))) "Standalone -Mascot -NoColor emitted ANSI escapes: $ncMascotText"
+
+            $env:NO_COLOR = '1'
+            try {
+                $envNcDocText = ((& $entryPoint -Doctor -ConfigPath $validTimeoutCfg -Workspace $workspacePath -NoSession 6>&1) | ForEach-Object { [string]$_ }) -join "`n"
+                Assert-True ($LASTEXITCODE -eq 0 -and $envNcDocText.Contains('Shellossus doctor') -and (-not $envNcDocText.Contains($script:Esc))) 'NO_COLOR=1 -Doctor emitted ANSI escapes.'
+
+                $global:ShellossusDoctorFixture.inputs = @('/exit')
+                $global:ShellossusDoctorFixture.inputIndex = 0
+                $envNcReplText = ((& $entryPoint -ConfigPath $validTimeoutCfg -Workspace $workspacePath -NoSession -NoContextFiles -NoSkills -NoPromptTemplates 6>&1) | ForEach-Object { [string]$_ }) -join "`n"
+                Assert-True ($envNcReplText.Contains("shellossus v$($script:AgentVersion)") -and (-not $envNcReplText.Contains($script:Esc))) 'NO_COLOR=1 REPL emitted ANSI or OSC escapes.'
+                $global:ShellossusDoctorFixture.inputs = @()
+
+                $overrideNcDocText = ((& $entryPoint -Doctor -NoColor:$false -ConfigPath $validTimeoutCfg -Workspace $workspacePath -NoSession 6>&1) | ForEach-Object { [string]$_ }) -join "`n"
+                Assert-True ($LASTEXITCODE -eq 0 -and $overrideNcDocText.Contains("$($script:Esc)[")) '-NoColor:$false did not override NO_COLOR=1.'
+
+                $env:NO_COLOR = ''
+                $emptyNcDocText = ((& $entryPoint -Doctor -ConfigPath $validTimeoutCfg -Workspace $workspacePath -NoSession 6>&1) | ForEach-Object { [string]$_ }) -join "`n"
+                Assert-True ($LASTEXITCODE -eq 0 -and $emptyNcDocText.Contains("$($script:Esc)[")) 'Empty NO_COLOR unexpectedly disabled ANSI colors.'
+            }
+            finally {
+                Remove-Item -LiteralPath 'Env:NO_COLOR' -ErrorAction SilentlyContinue
+            }
         }
         finally {
             Set-Item Function:\Invoke-WebRequest -Value $origIwr
