@@ -1556,10 +1556,25 @@ Start-Sleep -Seconds 30
     Assert-True (-not $memSyncState.messages[0].content.Contains('Keep all scripts ASCII')) 'memory clear did not remove <memory> block from active system prompt.'
     $script:ActiveState = $null
 
-    # ReadOnly blocks memory append
+    # ReadOnly blocks model memory append, while direct operator /memory commands remain allowed.
     $script:AgentPermission = 'ReadOnly'
     $roMemRes = Invoke-AgentTool -Root $workspacePath -Call $memAppendCall | ConvertFrom-Json
     Assert-True ($roMemRes.error -like '*ReadOnly*') 'ReadOnly mode did not block memory modification.'
+    $roModelUiRes = Invoke-AgentTool -Root $workspacePath -Call @{ id = 'mem-ro-ui'; function = @{ name = 'memory'; arguments = '{"action":"append","content":"nope","user_initiated":true}' } } | ConvertFrom-Json
+    Assert-True ($roModelUiRes.error -like '*Unknown argument*user_initiated*') 'ReadOnly mode allowed model-supplied user_initiated.'
+    $roReplMemRoot = Join-Path $testRoot 'mem-ro-repl'
+    New-Item -ItemType Directory -Path $roReplMemRoot -Force | Out-Null
+    $roReplState = @{ workspace = $roReplMemRoot; messages = @(@{ role = 'system'; content = 'sys' }) }
+    try {
+        Invoke-ReplMemoryCommand -State $roReplState -RootPath $roReplMemRoot -ConfigDir $testRoot -MemArg 'add operator note in readonly'
+        $roReplMemFile = Join-Path $roReplMemRoot '.shellossus/MEMORY.md'
+        Assert-True ((Test-Path -LiteralPath $roReplMemFile) -and (Get-Content -LiteralPath $roReplMemFile -Raw -Encoding UTF8).Contains('operator note in readonly') -and $roReplState.messages[0].content.Contains('operator note in readonly')) 'Operator /memory add failed in ReadOnly mode.'
+        Invoke-ReplMemoryCommand -State $roReplState -RootPath $roReplMemRoot -ConfigDir $testRoot -MemArg 'clear'
+        Assert-True (-not (Test-Path -LiteralPath $roReplMemFile)) 'Operator /memory clear failed in ReadOnly mode.'
+    }
+    finally {
+        Remove-Item -LiteralPath $roReplMemRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
     $script:AgentPermission = 'Ask'
 
     # Regression (Item 13a): memory mutations require confirmation in Ask mode and cancel in JSON mode.

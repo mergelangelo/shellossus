@@ -20,7 +20,7 @@ Set the permission mode at launch (`-Permission <Mode>`) or switch at any time d
 - **Approval Revocation:** Switching to a stricter mode via `/permission` — or reselecting `ReadOnly`, `Ask`, or `AutoEdit` — clears session-scoped command and web `[a]ll` approvals. `/undo` preserves explicit `/permission` choices made after the reverted turn.
 - **Non-Interactive JSON Mode:** In `-Mode json`, any action requiring interactive confirmation returns `status = "cancelled"` immediately without blocking on `Read-Host`.
 - **Plan Review (`ask_user`):** Plan review sets `approved = true` only when the user selects an explicit approval option (`Approve`, `Yes`, `Ok`, `Okay`, or `Accept`, optionally suffixed with ` (Recommended)`). Free-text responses are returned as feedback, and plan approval never escalates `-Permission`.
-- **Operator Shortcuts (`!cmd` / `!!cmd`):** User-typed `!` and `!!` commands are direct operator actions, not model tool calls; they execute immediately in all permission modes (including `ReadOnly`).
+- **Operator Shortcuts (`!cmd` / `!!cmd` / `/memory`):** User-typed `!`, `!!`, and manual `/memory` commands are direct operator actions, not model tool calls; they execute directly in all permission modes (including `ReadOnly`), while model-initiated `memory` mutations remain blocked in `ReadOnly`.
 
 ---
 

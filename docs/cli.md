@@ -127,7 +127,7 @@ Commands marked with *(picker)* open an interactive TUI selector when called wit
 | `/continue [steps]` | — | Continue execution after hitting `-MaxSteps` (1..500 steps) or continue from the last message. |
 | `/compact [focus]` | `/c` | Summarize older history into a structured handoff (optionally guided by `<focus>`). |
 | `/todo [clear]` | `/td`, `/todos` | Display or clear the active session task checklist. |
-| `/memory [scope] [cmd]` | `/mem` | Manage `MEMORY.md` across `workspace` (`ws`/`-w`), `global` (`g`/`-g`), or `all`: `view`, `add <text>`, `set <text>`, `clear`. |
+| `/memory [scope] [cmd]` | `/mem` | Manage `MEMORY.md` across `workspace` (`ws`/`-w`), `global` (`g`/`-g`), or `all`: `view`, `add <text>`, `set <text>`, `clear` (operator command; works in all modes including `ReadOnly`). |
 | `/copy` | — | Copy the last assistant message to the system clipboard. |
 | `/reload` | — | Reload `AGENTS.md`, `SOUL.md`, `MEMORY.md`, `SYSTEM.md`, skills, and prompt templates from disk. |
 
