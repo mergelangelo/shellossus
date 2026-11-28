@@ -7985,6 +7985,9 @@ function Invoke-AgentFetchUrl {
         $finalUrl = if ($script:LastWebFinalUrl) { [string]$script:LastWebFinalUrl } else { $url }
         $rawText = Get-Content -LiteralPath $tempOut.FullName -Raw -Encoding UTF8 -ErrorAction Stop
         if ($null -eq $rawText) { $rawText = '' }
+        if ($rawText -match '\x00') {
+            throw 'Binary content is not supported.'
+        }
         $isHtml = ($rawText -match '(?is)<\s*(!doctype\s+html|html|body|div|p|article|main|section|table|h1)\b')
         $content = if ((-not $rawMode) -and $isHtml) {
             ConvertFrom-HtmlToText -Html $rawText
