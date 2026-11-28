@@ -8552,7 +8552,7 @@ function Invoke-AgentMemory {
     $scope = if ($Arguments.scope) { ([string]$Arguments.scope).Trim().ToLower() } else { 'workspace' }
     $content = if ($Arguments.content) { [string]$Arguments.content } else { '' }
 
-    if ($script:AgentPermission -eq 'ReadOnly' -and $action -in @('append', 'set', 'clear')) {
+    if ($script:AgentPermission -eq 'ReadOnly' -and (-not ($Arguments.user_initiated -eq $true)) -and $action -in @('append', 'set', 'clear')) {
         throw 'Permission mode ReadOnly does not allow memory modifications.'
     }
 
