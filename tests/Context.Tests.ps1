@@ -300,7 +300,10 @@ try {
     Assert-True ($rolesCat.Contains('<available_agents>') -and $rolesCat.Contains('sql-auditor')) 'Get-AgentRolesCatalog did not load custom agent role.'
     $resolvedSqlAuditor = Resolve-AgentRole -Name 'sql-auditor' -Root $workspacePath -ConfigDir $globalCfgDir
     Assert-True ($resolvedSqlAuditor.permission -eq 'ReadOnly' -and $resolvedSqlAuditor.tools.Count -eq 2) 'Custom role with read-only tools did not auto-infer ReadOnly permission.'
-    Assert-True ((Resolve-AgentRole -Name 'scout' -Root $workspacePath).name -eq 'recon' -and (Resolve-AgentRole -Name 'reviewer' -Root $workspacePath).name -eq 'audit' -and (Resolve-AgentRole -Name 'worker' -Root $workspacePath).name -eq 'craft') 'Built-in role alias resolution failed.'
+    Assert-True ((Resolve-AgentRole -Name 'scout' -Root $workspacePath).name -eq 'recon' -and (Resolve-AgentRole -Name 'reviewer' -Root $workspacePath).name -eq 'audit' -and (Resolve-AgentRole -Name 'security' -Root $workspacePath).name -eq 'audit' -and (Resolve-AgentRole -Name 'worker' -Root $workspacePath).name -eq 'craft' -and (Resolve-AgentRole -Name 'implementer' -Root $workspacePath).name -eq 'craft') 'Built-in role alias resolution failed.'
+    $secAliasCmd = Resolve-PromptTemplate -Root $workspacePath -ConfigDir $globalCfgDir -InputText '/agent:security "check auth"'
+    $implAliasCmd = Resolve-PromptTemplate -Root $workspacePath -ConfigDir $globalCfgDir -InputText '/agent:implementer "add helper"'
+    Assert-True ($secAliasCmd.Contains('<agent_role name="audit" permission="ReadOnly">') -and $implAliasCmd.Contains('<agent_role name="craft" permission="inherit">')) '/agent:security or /agent:implementer alias expansion failed.'
     $agentCmdOut = Resolve-PromptTemplate -Root $workspacePath -ConfigDir $globalCfgDir -InputText '/agent:sql-auditor orders_table "review only" tail'
     Assert-True ($agentCmdOut.Contains('<agent_role name="sql-auditor" permission="ReadOnly">') -and $agentCmdOut.Contains('Focus on orders_table lock contention.') -and $agentCmdOut.Contains('run_agent with role="sql-auditor"')) '/agent:<role> command expansion failed.'
     Assert-True ($agentCmdOut.IndexOf('orders_table') -eq $agentCmdOut.LastIndexOf('orders_table') -and $agentCmdOut.EndsWith('Additional arguments: "review only" tail')) '/agent:<role> repeated a substituted argument or lost the unused arguments.'
