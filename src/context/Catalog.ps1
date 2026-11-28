@@ -61,6 +61,7 @@ function Get-SkillsCatalog {
 
 function Resolve-SkillCommand {
     param([string]$Root, [string]$ConfigDir, [string]$InputText)
+    if ($script:NoSkills) { return $null }
     if ($InputText -notmatch '^/skill:([a-zA-Z0-9_-]+)(?:\s+(.*))?$') { return $null }
     $skillName = $Matches[1]
     $skillArgs = if ($Matches[2]) { $Matches[2].Trim() } else { '' }

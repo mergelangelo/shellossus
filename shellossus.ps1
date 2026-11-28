@@ -9998,6 +9998,7 @@ function Get-SkillsCatalog {
 
 function Resolve-SkillCommand {
     param([string]$Root, [string]$ConfigDir, [string]$InputText)
+    if ($script:NoSkills) { return $null }
     if ($InputText -notmatch '^/skill:([a-zA-Z0-9_-]+)(?:\s+(.*))?$') { return $null }
     $skillName = $Matches[1]
     $skillArgs = if ($Matches[2]) { $Matches[2].Trim() } else { '' }
@@ -10338,13 +10339,13 @@ function Expand-TemplateArgs {
 
 function Resolve-PromptTemplate {
     param([string]$Root, [string]$ConfigDir, [string]$InputText)
-    if ($script:NoPromptTemplates) { return $null }
     if ($InputText -match '^/skill:') {
         return (Resolve-SkillCommand -Root $Root -ConfigDir $ConfigDir -InputText $InputText)
     }
     if ($InputText -match '^/agent:') {
         return (Resolve-AgentRoleCommand -Root $Root -ConfigDir $ConfigDir -InputText $InputText)
     }
+    if ($script:NoPromptTemplates) { return $null }
     if ($InputText -notmatch '^/([a-zA-Z0-9_-]+)(?:\s+(.*))?$') { return $null }
     $name = $Matches[1]
     $argsText = if ($Matches[2]) { $Matches[2].Trim() } else { '' }
