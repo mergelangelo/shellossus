@@ -4027,6 +4027,24 @@ description: Optional subagent role: recon (ReadOnly search), audit (ReadOnly re
                 Remove-Item -LiteralPath $webScrubOut -Force -ErrorAction SilentlyContinue
                 Remove-Variable -Name seenWebHostExtra, seenWebProcExtra -Scope Script -ErrorAction SilentlyContinue
             }
+
+            # Regression: fetch_url rejects binary responses containing NUL bytes (both default and raw=true).
+            $savedWebHostBin = $script:WebDownloadUseHostCommand
+            try {
+                $script:WebDownloadUseHostCommand = $true
+                function Invoke-WebRequest {
+                    param($Uri, $Method, $Headers, $TimeoutSec, $MaximumRedirection, [switch]$UseBasicParsing, $OutFile, $ErrorAction)
+                    $binPayload = "PDF-1.7" + [string][char]0 + "binary-body"
+                    Set-Content -LiteralPath $OutFile -Value $binPayload -Encoding Ascii -NoNewline
+                }
+                $binFetchRes = Invoke-AgentTool -Root $workspacePath -Call @{ id = 'web-bin-1'; function = @{ name = 'fetch_url'; arguments = '{"url":"https://example.com/file.pdf"}' } } | ConvertFrom-Json
+                Assert-True ($binFetchRes.error -like '*Binary content is not supported*') "fetch_url did not reject binary response: $($binFetchRes | ConvertTo-Json -Compress)"
+                $binFetchRawRes = Invoke-AgentTool -Root $workspacePath -Call @{ id = 'web-bin-2'; function = @{ name = 'fetch_url'; arguments = '{"url":"https://example.com/file.pdf","raw":true}' } } | ConvertFrom-Json
+                Assert-True ($binFetchRawRes.error -like '*Binary content is not supported*') "fetch_url raw=true did not reject binary response: $($binFetchRawRes | ConvertTo-Json -Compress)"
+            }
+            finally {
+                $script:WebDownloadUseHostCommand = $savedWebHostBin
+            }
         }
         finally {
             $script:AgentPermission = $savedPermSh11
