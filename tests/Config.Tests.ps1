@@ -757,6 +757,9 @@ try {
         Assert-True ($gwLoaded.SHELLOSSUS_AUTH_HEADER -ceq 'api-key' -and $gwLoaded.SHELLOSSUS_MAX_TOKENS -ceq '2048' -and $gwLoaded.SHELLOSSUS_TEMPERATURE -ceq '0.3' -and $gwLoaded.SHELLOSSUS_EXTRA_HEADERS -ceq '{"X-Title":"O''Brien","HTTP-Referer":"https://example.com"}') "Save/Read-AgentConfig roundtrip failed for gateway/generation keys with apostrophe: $($gwLoaded | ConvertTo-Json -Compress)"
 
         # Regression (I13): Format-ConfigPath preserves UNC paths so secret-bearing SHELLOSSUS_EXTRA_HEADERS is rejected on UNC paths across all platforms even when SHELLOSSUS_API_KEY is empty.
+        Assert-True (Test-AgentConfigHasSecrets -Config @{ SHELLOSSUS_API_KEY = 'k' }) 'Test-AgentConfigHasSecrets did not detect SHELLOSSUS_API_KEY.'
+        Assert-True (Test-AgentConfigHasSecrets -Config @{ SHELLOSSUS_API_KEY = ''; SHELLOSSUS_EXTRA_HEADERS = '{"X-Proxy-Token":"super-secret-value"}' }) 'Test-AgentConfigHasSecrets did not detect secret SHELLOSSUS_EXTRA_HEADERS.'
+        Assert-True (-not (Test-AgentConfigHasSecrets -Config @{ SHELLOSSUS_API_KEY = ''; SHELLOSSUS_EXTRA_HEADERS = '{"X-Title":"shellossus"}' })) 'Test-AgentConfigHasSecrets falsely flagged non-secret SHELLOSSUS_EXTRA_HEADERS.'
         Assert-True ((Format-ConfigPath -Path '\\server\share\gw.env') -ceq '\\server\share\gw.env') 'Format-ConfigPath rewrote a UNC path into a local path.'
         Assert-True (-not (Test-AgentConfigPrivacy -Path '\\server\share\gw.env')) 'Test-AgentConfigPrivacy accepted a UNC path.'
         $secretExtraUncBlocked = $false

@@ -3981,6 +3981,37 @@ description: Optional subagent role: recon (ReadOnly search), audit (ReadOnly re
                 function = @{ name = 'run_command'; arguments = '{"command":"Write-Output (''HDR=['' + $env:SHELLOSSUS_EXTRA_HEADERS + '']'')"}' }
             } | ConvertFrom-Json
             Assert-True ($scrubRes.status -ceq 'executed' -and ([string]$scrubRes.output).Contains('HDR=[]') -and (-not ([string]$scrubRes.output).Contains('scrub-me-secret-999'))) "run_command leaked SHELLOSSUS_EXTRA_HEADERS: $($scrubRes | ConvertTo-Json -Compress)"
+
+            # Invoke-AgentWebDownload also scrubs SHELLOSSUS_EXTRA_HEADERS from host-command and worker-process environments.
+            $webScrubOut = Join-Path $testRoot 'web-scrub.txt'
+            $savedWebUseHost = $script:WebDownloadUseHostCommand
+            $script:seenWebHostExtra = 'UNSET'
+            $script:seenWebProcExtra = 'UNSET'
+            try {
+                $script:WebDownloadUseHostCommand = $true
+                function Invoke-WebRequest {
+                    param($Uri, $Method, $Headers, $TimeoutSec, $MaximumRedirection, [switch]$UseBasicParsing, $OutFile, $ErrorAction)
+                    $script:seenWebHostExtra = $env:SHELLOSSUS_EXTRA_HEADERS
+                    Set-Content -LiteralPath $OutFile -Value 'ok' -Encoding Ascii -NoNewline
+                }
+                Invoke-AgentWebDownload -Uri 'https://example.com/scrub' -OutFile $webScrubOut
+                Assert-True ($null -eq $script:seenWebHostExtra) "Invoke-AgentWebDownload (host path) leaked SHELLOSSUS_EXTRA_HEADERS: $($script:seenWebHostExtra)"
+
+                $script:WebDownloadUseHostCommand = $false
+                function Start-Process {
+                    param($FilePath, $ArgumentList, $RedirectStandardOutput, $RedirectStandardError, [switch]$NoNewWindow, [switch]$PassThru, $ErrorAction)
+                    $script:seenWebProcExtra = $env:SHELLOSSUS_EXTRA_HEADERS
+                    Set-Content -LiteralPath $env:SHELLOSSUS_WEB_DOWNLOAD_FILE -Value 'ok' -Encoding Ascii -NoNewline
+                    return @{ Id = 0; ExitCode = 0; HasExited = $true }
+                }
+                Invoke-AgentWebDownload -Uri 'https://example.com/scrub' -OutFile $webScrubOut
+                Assert-True ($null -eq $script:seenWebProcExtra) "Invoke-AgentWebDownload (worker path) leaked SHELLOSSUS_EXTRA_HEADERS: $($script:seenWebProcExtra)"
+            }
+            finally {
+                $script:WebDownloadUseHostCommand = $savedWebUseHost
+                Remove-Item -LiteralPath $webScrubOut -Force -ErrorAction SilentlyContinue
+                Remove-Variable -Name seenWebHostExtra, seenWebProcExtra -Scope Script -ErrorAction SilentlyContinue
+            }
         }
         finally {
             $script:AgentPermission = $savedPermSh11

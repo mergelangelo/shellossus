@@ -55,8 +55,13 @@ if (-not $LibraryOnly) {
         }
     }
     $keyStorageWarning = ''
-    if ($config.SHELLOSSUS_API_KEY -and -not (Test-AgentConfigPrivacy -Path $script:AgentConfigPath)) {
-        $keyStorageWarning = 'The saved API key is plaintext and config privacy could not be verified. Move settings to a private location or use SHELLOSSUS_API_KEY from the environment.'
+    if ((Test-AgentConfigHasSecrets -Config $config) -and -not (Test-AgentConfigPrivacy -Path $script:AgentConfigPath)) {
+        $keyStorageWarning = if ($config.SHELLOSSUS_API_KEY) {
+            'The saved API key is plaintext and config privacy could not be verified. Move settings to a private location or use SHELLOSSUS_API_KEY from the environment.'
+        }
+        else {
+            'Saved secret extra headers are plaintext and config privacy could not be verified. Move settings to a private location or use SHELLOSSUS_EXTRA_HEADERS from the environment.'
+        }
         if (-not $Doctor) {
             if ($script:OutputMode -eq 'json') {
                 Write-AgentJsonEvent -EventType 'diagnostics' -Payload @{ check = 'key_storage'; status = 'warn'; message = $keyStorageWarning }

@@ -91,6 +91,45 @@ elseif ($loadedCfg.ContainsKey('SHELLOSSUS_API_KEY') -and $loadedCfg['SHELLOSSUS
 }
 else { '' }
 
+$effectiveAuthHeader = if ($env:SHELLOSSUS_AUTH_HEADER -and $env:SHELLOSSUS_AUTH_HEADER.Trim()) {
+    $env:SHELLOSSUS_AUTH_HEADER.Trim()
+}
+elseif ($loadedCfg.ContainsKey('SHELLOSSUS_AUTH_HEADER') -and $loadedCfg['SHELLOSSUS_AUTH_HEADER']) {
+    [string]$loadedCfg['SHELLOSSUS_AUTH_HEADER']
+}
+else { '' }
+
+$effectiveMaxTokens = if ($env:SHELLOSSUS_MAX_TOKENS -and $env:SHELLOSSUS_MAX_TOKENS.Trim()) {
+    $env:SHELLOSSUS_MAX_TOKENS.Trim()
+}
+elseif ($loadedCfg.ContainsKey('SHELLOSSUS_MAX_TOKENS') -and $loadedCfg['SHELLOSSUS_MAX_TOKENS']) {
+    [string]$loadedCfg['SHELLOSSUS_MAX_TOKENS']
+}
+else { '' }
+
+$effectiveTemperature = if ($env:SHELLOSSUS_TEMPERATURE -and $env:SHELLOSSUS_TEMPERATURE.Trim()) {
+    $env:SHELLOSSUS_TEMPERATURE.Trim()
+}
+elseif ($loadedCfg.ContainsKey('SHELLOSSUS_TEMPERATURE') -and $loadedCfg['SHELLOSSUS_TEMPERATURE']) {
+    [string]$loadedCfg['SHELLOSSUS_TEMPERATURE']
+}
+else { '' }
+
+$effectiveExtraHeaders = if ($env:SHELLOSSUS_EXTRA_HEADERS -and $env:SHELLOSSUS_EXTRA_HEADERS.Trim()) {
+    $env:SHELLOSSUS_EXTRA_HEADERS.Trim()
+}
+elseif ($loadedCfg.ContainsKey('SHELLOSSUS_EXTRA_HEADERS') -and $loadedCfg['SHELLOSSUS_EXTRA_HEADERS']) {
+    [string]$loadedCfg['SHELLOSSUS_EXTRA_HEADERS']
+}
+else { '' }
+
+$parsedEffectiveExtraHeaders = if ($effectiveExtraHeaders) {
+    ConvertFrom-AgentExtraHeaders -HeadersSpec $effectiveExtraHeaders -AuthHeaderName $(if ($effectiveAuthHeader) { $effectiveAuthHeader } else { 'Authorization' })
+}
+else {
+    @{}
+}
+
 if (-not $effectiveBaseUrl) {
     throw 'BaseUrl is required. Pass -BaseUrl, set SHELLOSSUS_BASE_URL, or provide -ConfigPath.'
 }
@@ -159,6 +198,8 @@ if ($spec.mode -eq 'compact') {
     $endpoint = ($spec.base_url.TrimEnd('/')) + '/chat/completions'
     $script:RequestTimeoutSec = [int]$spec.timeout_sec
     $script:OutputMode = 'json'
+    if ($env:SHELLOSSUS_AUTH_HEADER) { $null = Set-AgentAuthHeader -HeaderSpec $env:SHELLOSSUS_AUTH_HEADER }
+    if ($env:SHELLOSSUS_EXTRA_HEADERS) { $null = Set-AgentExtraHeaders -HeadersSpec $env:SHELLOSSUS_EXTRA_HEADERS }
     $state = @{
         session_id = 'live-e2e-compact'
         workspace = $spec.workspace
@@ -272,6 +313,12 @@ function Assert-NoApiKeyLeak {
     if ($IsRealSecret -and $Secret -and $Secret.Length -ge 6 -and $Text -and $Text.Contains($Secret)) {
         throw 'API key leaked into scenario output.'
     }
+    if ($Text -and $parsedEffectiveExtraHeaders -and $parsedEffectiveExtraHeaders.Count -gt 0) {
+        $redacted = Protect-AgentHeaderSecrets -Text $Text -ApiKey '' -ExtraHeaders $parsedEffectiveExtraHeaders
+        if ($redacted -cne $Text) {
+            throw 'Secret extra header value leaked into scenario output.'
+        }
+    }
 }
 
 $results = @()
@@ -290,9 +337,7 @@ function Invoke-E2eScenario {
     catch {
         $elapsed = [math]::Round(((Get-Date) - $sw).TotalSeconds, 2)
         $errMsg = ([string]$_.Exception.Message) -replace '[\r\n]+', ' '
-        if ($hasRealApiKey -and $effectiveApiKey.Length -ge 6) {
-            $errMsg = $errMsg.Replace($effectiveApiKey, '[redacted]')
-        }
+        $errMsg = Protect-AgentHeaderSecrets -Text $errMsg -ApiKey $(if ($hasRealApiKey) { $effectiveApiKey } else { '' }) -ExtraHeaders $parsedEffectiveExtraHeaders
         if ($errMsg.Length -gt 200) { $errMsg = $errMsg.Substring(0, 200) + '...' }
         $script:results += @{ name = $Name; status = 'FAIL'; elapsed_sec = $elapsed; detail = $errMsg }
     }
@@ -309,6 +354,10 @@ $isolatedEnvMap = @{
     SHELLOSSUS_STREAM = $null
     SHELLOSSUS_THEME = $null
     SHELLOSSUS_SEARCH_URL = $null
+    SHELLOSSUS_AUTH_HEADER = $(if ($effectiveAuthHeader) { $effectiveAuthHeader } else { $null })
+    SHELLOSSUS_MAX_TOKENS = $(if ($effectiveMaxTokens) { $effectiveMaxTokens } else { $null })
+    SHELLOSSUS_TEMPERATURE = $(if ($effectiveTemperature) { $effectiveTemperature } else { $null })
+    SHELLOSSUS_EXTRA_HEADERS = $(if ($effectiveExtraHeaders) { $effectiveExtraHeaders } else { $null })
     OPENAI_API_KEY = $null
 }
 
