@@ -4054,6 +4054,60 @@ description: Optional subagent role: recon (ReadOnly search), audit (ReadOnly re
         }
     }
 
+    # Regression: Invoke-AgentStagedWrite cleans up newly created directories if creation fails before commit.
+    & {
+        $savedPermStaged = $script:AgentPermission
+        $savedModeStaged = $script:OutputMode
+        $savedWritesStaged = @($script:CurrentTurnWrites)
+        $keepDir = Join-Path $workspacePath 'staged-keep'
+        $keepFile = Join-Path $keepDir 'existing.txt'
+        try {
+            $script:AgentPermission = 'Auto'
+            $script:OutputMode = 'json'
+            $script:CurrentTurnWrites = @()
+            New-Item -ItemType Directory -Path $keepDir -Force | Out-Null
+            Set-Content -LiteralPath $keepFile -Value 'keep-me' -Encoding Ascii -NoNewline
+
+            & {
+                function Move-Item {
+                    param($LiteralPath, $Destination, [switch]$Force, $ErrorAction)
+                    throw 'Simulated staged move failure'
+                }
+                $failMoveRes = Invoke-AgentTool -Root $workspacePath -Call @{
+                    id = 'staged-clean-1'
+                    function = @{ name = 'write_file'; arguments = '{"path":"staged-keep/new1/new2/out.txt","content":"hello"}' }
+                } | ConvertFrom-Json
+                Assert-True ($failMoveRes.error -like '*Simulated staged move failure*') "write_file did not surface simulated move failure: $($failMoveRes | ConvertTo-Json -Compress)"
+            }
+            Assert-True (-not (Test-Path -LiteralPath (Join-Path $keepDir 'new1'))) 'Invoke-AgentStagedWrite left newly created directories behind after Move-Item failure.'
+            Assert-True ((Test-Path -LiteralPath $keepDir) -and (Test-Path -LiteralPath $keepFile)) 'Invoke-AgentStagedWrite cleanup disturbed pre-existing parent directory or files.'
+            Assert-True ($script:CurrentTurnWrites.Count -eq 0) 'Invoke-AgentStagedWrite recorded a phantom CurrentTurnWrites entry on failed Move-Item.'
+
+            & {
+                function New-Item {
+                    param($ItemType, $Path, [switch]$Force, $ErrorAction)
+                    if ($ItemType -eq 'Directory' -and ([string]$Path) -like '*fail-dir') {
+                        throw 'Simulated directory creation failure'
+                    }
+                    return (Microsoft.PowerShell.Management\New-Item -ItemType $ItemType -Path $Path -Force:$Force -ErrorAction $ErrorAction)
+                }
+                $failDirRes = Invoke-AgentTool -Root $workspacePath -Call @{
+                    id = 'staged-clean-2'
+                    function = @{ name = 'write_file'; arguments = '{"path":"staged-partial/created-ok/fail-dir/out.txt","content":"hello"}' }
+                } | ConvertFrom-Json
+                Assert-True ($failDirRes.error -like '*Simulated directory creation failure*') "write_file did not surface simulated dir failure: $($failDirRes | ConvertTo-Json -Compress)"
+            }
+            Assert-True (-not (Test-Path -LiteralPath (Join-Path $workspacePath 'staged-partial'))) 'Invoke-AgentStagedWrite left partially created ancestor directories behind after New-Item failure.'
+            Assert-True ($script:CurrentTurnWrites.Count -eq 0) 'Invoke-AgentStagedWrite recorded CurrentTurnWrites entry on partial directory failure.'
+        }
+        finally {
+            $script:AgentPermission = $savedPermStaged
+            $script:OutputMode = $savedModeStaged
+            $script:CurrentTurnWrites = @($savedWritesStaged)
+            Remove-Item -LiteralPath $keepDir, (Join-Path $workspacePath 'staged-partial') -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
     # Regression: run_command TUI footer formats elapsed seconds with dot decimal regardless of OS locale.
     & {
         $savedPermLoc = $script:AgentPermission
