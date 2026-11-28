@@ -1281,6 +1281,28 @@ tools: list_files
         $script:StreamRequests = $savedCompactStream
         $script:OutputMode = $savedCompactStreamMode
     }
+
+    # Regression: -NoPromptTemplates only disables .shellossus/prompts/*.md templates, not /skill: or /agent: commands; -NoSkills blocks /skill: even when cached.
+    $savedNoPromptTpl = $script:NoPromptTemplates
+    $savedNoSkills = $script:NoSkills
+    try {
+        $script:NoSkills = $false
+        $script:NoPromptTemplates = $true
+        $null = Get-SkillsCatalog -Root $workspacePath -ConfigDir $globalCfgDir
+        $blockedTpl = Resolve-PromptTemplate -Root $workspacePath -ConfigDir $globalCfgDir -InputText '/review @hello.txt'
+        $allowedSkill = Resolve-PromptTemplate -Root $workspacePath -ConfigDir $globalCfgDir -InputText '/skill:sql-tuning orders_table'
+        $allowedAgent = Resolve-PromptTemplate -Root $workspacePath -ConfigDir $globalCfgDir -InputText '/agent:recon "check files"'
+        Assert-True ($null -eq $blockedTpl) '-NoPromptTemplates did not disable prompt template expansion.'
+        Assert-True ($null -ne $allowedSkill -and $allowedSkill.Contains('<skill name="sql-tuning"')) '-NoPromptTemplates unexpectedly disabled /skill:<name>.'
+        Assert-True ($null -ne $allowedAgent -and $allowedAgent.Contains('<agent_role name="recon"')) '-NoPromptTemplates unexpectedly disabled /agent:<role>.'
+        $script:NoSkills = $true
+        $blockedSkill = Resolve-PromptTemplate -Root $workspacePath -ConfigDir $globalCfgDir -InputText '/skill:sql-tuning orders_table'
+        Assert-True ($null -eq $blockedSkill) '-NoSkills did not disable cached /skill:<name>.'
+    }
+    finally {
+        $script:NoPromptTemplates = $savedNoPromptTpl
+        $script:NoSkills = $savedNoSkills
+    }
 }
 finally {
     Remove-TestEnvironment -Env $envData
