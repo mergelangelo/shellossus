@@ -212,6 +212,8 @@ function Invoke-AgentStagedWrite {
     $backup = $null
     $backupPath = $null
     $backupRecorded = $false
+    $createdDirs = @()
+    $writeCommitted = $false
     try {
         $encoding = if ($originalFile) { $originalFile.encoding }
         elseif ($Arguments.path -like '*.ps1' -and $after -match '[^\x00-\x7F]') { 'utf8BOM' }
@@ -256,7 +258,6 @@ function Invoke-AgentStagedWrite {
             if (-not $existingAncestor) { $existingAncestor = '.' }
             $existingBase = Resolve-AgentPath -Root $Root -RelativePath $existingAncestor
             if (-not (Get-Item -LiteralPath $existingBase -Force).PSIsContainer) { throw 'Parent must be a directory.' }
-            $createdDirs = @()
             foreach ($dirPath in $dirsToCreate) {
                 if (-not (Test-Path -LiteralPath $dirPath)) {
                     New-Item -ItemType Directory -Path $dirPath -ErrorAction Stop | Out-Null
@@ -265,7 +266,9 @@ function Invoke-AgentStagedWrite {
             }
             $parent = Resolve-AgentPath -Root $Root -RelativePath (Split-Path $Arguments.path -Parent)
             $path = Join-Path $parent $leaf
-            if (Test-Path -LiteralPath $path) { throw 'File was created during confirmation. No write performed.' }
+            if ($null -ne (Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue)) { throw 'File was created during confirmation. No write performed.' }
+            Move-Item -LiteralPath $stageFile.FullName -Destination $path -Force -ErrorAction Stop
+            $writeCommitted = $true
             $script:CurrentTurnWrites += @{
                 action = 'created'
                 root = $Root
@@ -275,7 +278,6 @@ function Invoke-AgentStagedWrite {
                 after_hash = $afterHash
                 created_dirs = $createdDirs
             }
-            Move-Item -LiteralPath $stageFile.FullName -Destination $path -Force -ErrorAction Stop
         }
         if ((Read-AgentUndoContent -Path $path -Hash) -cne $afterHash) {
             if ($backupPath) {
@@ -286,6 +288,23 @@ function Invoke-AgentStagedWrite {
     }
     finally {
         Clear-WorkspaceWalkCache
+        if ((-not $writeCommitted) -and $createdDirs.Count -gt 0) {
+            foreach ($cd in $createdDirs) {
+                if ($cd -and (Test-Path -LiteralPath $cd)) {
+                    try {
+                        if (-not (Test-PathHasReparsePoint -Path $cd -StopAt $Root)) {
+                            $dirItem = Get-Item -LiteralPath $cd -Force -ErrorAction SilentlyContinue
+                            if ($dirItem -and $dirItem.PSIsContainer) {
+                                $remaining = @(Get-ChildItem -LiteralPath $cd -Force -ErrorAction SilentlyContinue)
+                                if ($remaining.Count -eq 0) {
+                                    Remove-Item -LiteralPath $cd -Force -ErrorAction SilentlyContinue
+                                }
+                            }
+                        }
+                    } catch {}
+                }
+            }
+        }
         if (Test-Path -LiteralPath $stageFile.FullName) {
             Remove-Item -LiteralPath $stageFile.FullName -Force -ErrorAction SilentlyContinue
         }
