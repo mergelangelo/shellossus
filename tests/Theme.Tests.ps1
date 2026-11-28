@@ -333,6 +333,7 @@ try {
         $appliedSpec = Set-AgentTheme -Name $tSpec.id
         Assert-True ($appliedSpec.id -eq $tSpec.id -and $script:ActiveTheme -eq $tSpec.id) "Set-AgentTheme failed for $($tSpec.id)."
         Assert-True ($script:Gm.OscInit.Contains($tSpec.bg0) -and $script:Gm.OscInit.Contains($tSpec.fg)) "OscInit mismatch for $($tSpec.id)."
+        Assert-True ($script:Gm.OscReset -ceq "$($script:Esc)]111$($script:Bel)$($script:Esc)]110$($script:Bel)") "OscReset mismatch for $($tSpec.id)."
         Assert-True ([bool]$script:Gm.BoldAqua -and [bool]$script:Gm.BoldPurple) "Missing BoldAqua or BoldPurple in $($tSpec.id) palette."
     }
     Assert-True ((Resolve-ThemeCanonicalName -Name 'mocha') -eq 'catppuccin-mocha') 'Alias mocha failed.'
@@ -476,6 +477,42 @@ try {
         Assert-True ($ctPlain.Length -le $maxAllowedTableW) "Format-MarkdownTable row length ($($ctPlain.Length)) exceeded max table width ($maxAllowedTableW): $ctPlain"
     }
     Assert-True ((Strip-AnsiCodes -Text $clampedTable[2]).Contains('...')) 'Format-MarkdownTable did not truncate wide cells with ellipsis.'
+
+    # Regression: Reset-AgentTerminalPalette emits OSC 111/110 once after OscInit is emitted and stays silent otherwise or in JSON mode.
+    $script:oscCaptured = @()
+    $savedOscApplied = $script:OscThemeApplied
+    $savedOscMode = $script:OutputMode
+    function Write-Host {
+        param([Parameter(Position = 0, ValueFromRemainingArguments = $true)]$Object, [switch]$NoNewline, $ForegroundColor, $BackgroundColor)
+        $script:oscCaptured += (($Object | ForEach-Object { [string]$_ }) -join ' ')
+    }
+    try {
+        $script:OscThemeApplied = $false
+        $script:OutputMode = 'text'
+        Reset-AgentTerminalPalette
+        Assert-True ($script:oscCaptured.Count -eq 0) 'Reset-AgentTerminalPalette emitted output when OscInit was not applied.'
+
+        Write-TuiStartupBanner -RootPath $ws -ConfigDir '' -Model 'test-model'
+        Assert-True $script:OscThemeApplied 'Write-TuiStartupBanner did not mark OscThemeApplied.'
+        $script:oscCaptured = @()
+        Reset-AgentTerminalPalette
+        Assert-True ($script:oscCaptured.Count -eq 1 -and $script:oscCaptured[0] -ceq $script:Gm.OscReset -and (-not $script:OscThemeApplied)) 'Reset-AgentTerminalPalette did not emit OSC 111/110 reset sequence or clear flag.'
+
+        $script:oscCaptured = @()
+        Reset-AgentTerminalPalette
+        Assert-True ($script:oscCaptured.Count -eq 0) 'Second Reset-AgentTerminalPalette call should be a no-op.'
+
+        $script:OscThemeApplied = $true
+        $script:OutputMode = 'json'
+        Reset-AgentTerminalPalette
+        Assert-True ($script:oscCaptured.Count -eq 0 -and (-not $script:OscThemeApplied)) 'Reset-AgentTerminalPalette must not emit escape sequences in JSON mode.'
+    }
+    finally {
+        Remove-Item Function:\Write-Host -ErrorAction SilentlyContinue
+        Remove-Variable -Name oscCaptured -Scope Script -ErrorAction SilentlyContinue
+        $script:OscThemeApplied = $savedOscApplied
+        $script:OutputMode = $savedOscMode
+    }
 }
 finally {
     Remove-Item Function:\Read-Host -ErrorAction SilentlyContinue

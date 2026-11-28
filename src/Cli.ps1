@@ -82,6 +82,8 @@ if (-not $LibraryOnly) {
         }
     }
     if ($Setup -and -not $Doctor) {
+        try {
+        if ($script:Gm.OscInit) { $script:OscThemeApplied = $true }
         Write-Host ($script:Gm.OscInit + $script:Gm.Fg + "Save settings to: $(Format-TuiText $ConfigPath)" + $script:Gm.Reset)
         Write-Host ($script:Gm.Yellow + 'A saved API key is plaintext. Leave the key blank to keep an existing key or use SHELLOSSUS_API_KEY at launch.' + $script:Gm.Reset)
         $defaultUrl = $BaseUrl
@@ -158,6 +160,10 @@ if (-not $LibraryOnly) {
         }
         Write-Host ($script:Gm.BoldGreen + 'Settings saved. Run shellossus -Doctor to check them, then start shellossus from your working folder.' + $script:Gm.Reset)
         return
+        }
+        finally {
+            Reset-AgentTerminalPalette
+        }
     }
     if ($Mascot) {
         if ($Mode -ine 'json') { Write-TuiMascotCard -Mode 'full' }
@@ -611,6 +617,7 @@ if (-not $LibraryOnly) {
         }
     }
     finally {
+        Reset-AgentTerminalPalette
         Stop-AgentPersistentHttpWorker
         Clear-AgentUndoBackups -UndoEntries $undoBox.undo_stack -Writes $script:CurrentTurnWrites
         $script:CurrentTurnWrites = @()

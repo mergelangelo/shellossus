@@ -4,6 +4,7 @@ $script:Esc = [string][char]27
 $script:Bel = [string][char]7
 $script:ActiveTheme = 'gruvbox-material'
 $script:ActiveThemeSpec = $null
+$script:OscThemeApplied = $false
 
 function Get-AgentThemesCatalog {
     return @(
@@ -292,6 +293,16 @@ function Build-TuiPalette {
         Grey1       = "$script:Esc[38;2;$($gr1Rgb)m"
         Grey2       = "$script:Esc[38;2;$($gr2Rgb)m"
         OscInit     = "$script:Esc]11;$($Spec.bg0)$script:Bel$script:Esc]10;$($Spec.fg)$script:Bel"
+        OscReset    = "$script:Esc]111$script:Bel$script:Esc]110$script:Bel"
+    }
+}
+
+function Reset-AgentTerminalPalette {
+    if (-not $script:OscThemeApplied) { return }
+    $script:OscThemeApplied = $false
+    if ($script:OutputMode -eq 'json') { return }
+    if ($script:Gm -and $script:Gm.OscReset) {
+        Write-Host $script:Gm.OscReset -NoNewline
     }
 }
 
