@@ -840,6 +840,7 @@ $script:Esc = [string][char]27
 $script:Bel = [string][char]7
 $script:ActiveTheme = 'gruvbox-material'
 $script:ActiveThemeSpec = $null
+$script:OscThemeApplied = $false
 
 function Get-AgentThemesCatalog {
     return @(
@@ -1128,6 +1129,16 @@ function Build-TuiPalette {
         Grey1       = "$script:Esc[38;2;$($gr1Rgb)m"
         Grey2       = "$script:Esc[38;2;$($gr2Rgb)m"
         OscInit     = "$script:Esc]11;$($Spec.bg0)$script:Bel$script:Esc]10;$($Spec.fg)$script:Bel"
+        OscReset    = "$script:Esc]111$script:Bel$script:Esc]110$script:Bel"
+    }
+}
+
+function Reset-AgentTerminalPalette {
+    if (-not $script:OscThemeApplied) { return }
+    $script:OscThemeApplied = $false
+    if ($script:OutputMode -eq 'json') { return }
+    if ($script:Gm -and $script:Gm.OscReset) {
+        Write-Host $script:Gm.OscReset -NoNewline
     }
 }
 
@@ -15075,6 +15086,7 @@ function Write-TuiStartupBanner {
     $boxLines = @(Format-TuiCardBox -Header $hdrInit -BodyLines $body -Indent '' -Width $wInit)
     for ($bIdx = 0; $bIdx -lt $boxLines.Count; $bIdx++) {
         if ($bIdx -eq 0) {
+            if ($script:Gm.OscInit) { $script:OscThemeApplied = $true }
             Write-Host ($script:Gm.OscInit + $boxLines[$bIdx])
         }
         else {
@@ -15401,7 +15413,8 @@ function Invoke-ReplThemeCommand {
     if ($ThemeArg) {
         try {
             $applied = Set-AgentTheme -Name $ThemeArg
-            if ($script:OutputMode -ne 'json') {
+            if ($script:OutputMode -ne 'json' -and $script:Gm.OscInit) {
+                $script:OscThemeApplied = $true
                 Write-Host $script:Gm.OscInit -NoNewline
             }
             if ($script:AgentConfigPath) {
@@ -16014,6 +16027,8 @@ if (-not $LibraryOnly) {
         }
     }
     if ($Setup -and -not $Doctor) {
+        try {
+        if ($script:Gm.OscInit) { $script:OscThemeApplied = $true }
         Write-Host ($script:Gm.OscInit + $script:Gm.Fg + "Save settings to: $(Format-TuiText $ConfigPath)" + $script:Gm.Reset)
         Write-Host ($script:Gm.Yellow + 'A saved API key is plaintext. Leave the key blank to keep an existing key or use SHELLOSSUS_API_KEY at launch.' + $script:Gm.Reset)
         $defaultUrl = $BaseUrl
@@ -16090,6 +16105,10 @@ if (-not $LibraryOnly) {
         }
         Write-Host ($script:Gm.BoldGreen + 'Settings saved. Run shellossus -Doctor to check them, then start shellossus from your working folder.' + $script:Gm.Reset)
         return
+        }
+        finally {
+            Reset-AgentTerminalPalette
+        }
     }
     if ($Mascot) {
         if ($Mode -ine 'json') { Write-TuiMascotCard -Mode 'full' }
@@ -16543,6 +16562,7 @@ if (-not $LibraryOnly) {
         }
     }
     finally {
+        Reset-AgentTerminalPalette
         Stop-AgentPersistentHttpWorker
         Clear-AgentUndoBackups -UndoEntries $undoBox.undo_stack -Writes $script:CurrentTurnWrites
         $script:CurrentTurnWrites = @()

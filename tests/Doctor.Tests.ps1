@@ -226,6 +226,7 @@ try {
         $replOutput = (& $entryPoint -ConfigPath $cliConfig -Workspace $workspacePath -NoSession -NoContextFiles -NoSkills -NoPromptTemplates 6>&1 | Out-String)
         Assert-True ($global:ShellossusDoctorFixture.inputIndex -eq 3 -and $global:ShellossusDoctorFixture.requests -eq $beforeRequestCount + 1) '/doctor did not route to a single diagnostic request.'
         Assert-True ($replOutput -like "*shellossus v$($script:AgentVersion)*") 'Startup banner did not display version.'
+        Assert-True ($replOutput.Contains("$($script:Esc)]111$($script:Bel)$($script:Esc)]110$($script:Bel)")) 'Interactive REPL exit did not emit OSC 111/110 terminal palette reset.'
         Assert-True ($replOutput -like '*Shellossus doctor*' -and $replOutput -like '*Configured model is not in /models: active-model*') '/doctor did not inspect the active model.'
         Assert-True ((Read-AgentConfig -Path $cliConfig).SHELLOSSUS_MODEL -eq 'active-model') '/model in REPL did not persist SHELLOSSUS_MODEL to ConfigPath.'
         $global:ShellossusDoctorFixture.inputs = @()

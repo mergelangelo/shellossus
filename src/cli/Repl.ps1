@@ -258,6 +258,7 @@ function Write-TuiStartupBanner {
     $boxLines = @(Format-TuiCardBox -Header $hdrInit -BodyLines $body -Indent '' -Width $wInit)
     for ($bIdx = 0; $bIdx -lt $boxLines.Count; $bIdx++) {
         if ($bIdx -eq 0) {
+            if ($script:Gm.OscInit) { $script:OscThemeApplied = $true }
             Write-Host ($script:Gm.OscInit + $boxLines[$bIdx])
         }
         else {
@@ -584,7 +585,8 @@ function Invoke-ReplThemeCommand {
     if ($ThemeArg) {
         try {
             $applied = Set-AgentTheme -Name $ThemeArg
-            if ($script:OutputMode -ne 'json') {
+            if ($script:OutputMode -ne 'json' -and $script:Gm.OscInit) {
+                $script:OscThemeApplied = $true
                 Write-Host $script:Gm.OscInit -NoNewline
             }
             if ($script:AgentConfigPath) {
