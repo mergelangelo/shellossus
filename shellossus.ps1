@@ -52,6 +52,9 @@ Tool permission mode: ReadOnly (inspection only), Ask (default: confirm writes, 
 .PARAMETER Theme
 Active 24-bit TrueColor theme ID: gruvbox-material (default), catppuccin-mocha, tokyo-night, dracula, nord, one-dark, rose-pine, kanagawa, or catppuccin-latte.
 
+.PARAMETER NoColor
+Disable ANSI color codes and terminal OSC escape sequences (also enabled automatically when the NO_COLOR environment variable is non-empty; pass -NoColor:$false to override).
+
 .PARAMETER ReasoningEffort
 Optional reasoning_effort hint (low, medium, high) sent to reasoning-capable models.
 
@@ -193,6 +196,7 @@ param(
     [string]$Temperature = $env:SHELLOSSUS_TEMPERATURE,
     [string]$Permission = 'Ask',
     [string]$Theme = $env:SHELLOSSUS_THEME,
+    [switch]$NoColor,
     [string]$ReasoningEffort = '',
     [string]$Prompt = '',
     [string]$Mode = 'text',
@@ -241,6 +245,9 @@ Remove-Variable -Name MaxTokens -Scope Script -ErrorAction SilentlyContinue
 $script:StartupTemperatureSpec = $Temperature
 $script:StartupTemperatureBound = ($PSBoundParameters.Keys -contains 'Temperature')
 Remove-Variable -Name Temperature -Scope Script -ErrorAction SilentlyContinue
+$script:StartupNoColorBound = ($PSBoundParameters.Keys -contains 'NoColor')
+$script:StartupNoColorValue = [bool]$NoColor
+Remove-Variable -Name NoColor -Scope Script -ErrorAction SilentlyContinue
 
 # Windows PowerShell 5.1 compatible. No downloaded executables or modules.
 # Auto-generated from src/*.ps1 by build.ps1. Edit files in src/ and run .\build.ps1.
@@ -841,6 +848,7 @@ $script:Bel = [string][char]7
 $script:ActiveTheme = 'gruvbox-material'
 $script:ActiveThemeSpec = $null
 $script:OscThemeApplied = $false
+$script:NoColor = $false
 
 function Get-AgentThemesCatalog {
     return @(
@@ -1087,6 +1095,36 @@ function ConvertFrom-HexToRgbTriplet {
 
 function Build-TuiPalette {
     param($Spec)
+    if ($script:NoColor) {
+        return @{
+            Reset       = ''
+            Bg0         = ''
+            Bg1         = ''
+            BgDiffRed   = ''
+            BgDiffGreen = ''
+            Fg          = ''
+            Fg1         = ''
+            Red         = ''
+            BoldRed     = ''
+            Orange      = ''
+            BoldOrange  = ''
+            Yellow      = ''
+            BoldYellow  = ''
+            Green       = ''
+            BoldGreen   = ''
+            Aqua        = ''
+            BoldAqua    = ''
+            Blue        = ''
+            BoldBlue    = ''
+            Purple      = ''
+            BoldPurple  = ''
+            Grey0       = ''
+            Grey1       = ''
+            Grey2       = ''
+            OscInit     = ''
+            OscReset    = ''
+        }
+    }
     $bg0Rgb   = ConvertFrom-HexToRgbTriplet -Hex $Spec.bg0
     $bg1Rgb   = ConvertFrom-HexToRgbTriplet -Hex $Spec.bg1
     $bgRedRgb = ConvertFrom-HexToRgbTriplet -Hex $Spec.bg_diff_red
@@ -1140,6 +1178,21 @@ function Reset-AgentTerminalPalette {
     if ($script:Gm -and $script:Gm.OscReset) {
         Write-Host $script:Gm.OscReset -NoNewline
     }
+}
+
+function Resolve-AgentNoColorSetting {
+    param([bool]$Bound = $false, [bool]$Value = $false)
+    if ($Bound) { return [bool]$Value }
+    return ($null -ne $env:NO_COLOR -and ([string]$env:NO_COLOR).Length -gt 0)
+}
+
+function Set-AgentNoColor {
+    param([bool]$Enabled)
+    $script:NoColor = [bool]$Enabled
+    if ($script:ActiveThemeSpec) {
+        $script:Gm = Build-TuiPalette -Spec $script:ActiveThemeSpec
+    }
+    return $script:NoColor
 }
 
 function Set-AgentTheme {
@@ -1582,10 +1635,15 @@ function Format-TuiStatusBar {
 function Write-TuiPromptFrame {
     param($State, [string]$Root, [string]$Model, [int]$UndoCount = 0)
     if ($script:OutputMode -eq 'json') { return }
-    $wsName = if ($Root) { Split-Path $Root -Leaf } else { 'workspace' }
-    if (-not $wsName) { $wsName = $Root }
-    $titleSeq = "$script:Esc]0;shellossus - $(Format-TuiText $wsName) [$(Format-TuiText $Model) | $($script:AgentPermission)]$script:Bel"
-    Write-Host ("`n" + $titleSeq) -NoNewline
+    if ($script:NoColor) {
+        Write-Host ''
+    }
+    else {
+        $wsName = if ($Root) { Split-Path $Root -Leaf } else { 'workspace' }
+        if (-not $wsName) { $wsName = $Root }
+        $titleSeq = "$script:Esc]0;shellossus - $(Format-TuiText $wsName) [$(Format-TuiText $Model) | $($script:AgentPermission)]$script:Bel"
+        Write-Host ("`n" + $titleSeq) -NoNewline
+    }
     foreach ($ln in @(Format-TuiStatusBar -State $State -Root $Root -Model $Model -UndoCount $UndoCount)) {
         Write-Host $ln
     }
@@ -2595,6 +2653,26 @@ function Write-AgentLiveStreamRollbackNotice {
 
 function Get-TuiMascotLines {
     param([string]$Mode = 'compact')
+    if ($script:NoColor) {
+        if ($Mode -eq 'full' -or $Mode -eq 'large') {
+            return @(
+                '      ########      ',
+                '  ################  ',
+                '  ####==----==####  ',
+                '####==        ==####',
+                '##==  @@    @@  ==##',
+                '##==..        ..==##',
+                '##  --########--  ##',
+                '  ################  '
+            )
+        }
+        return @(
+            '  .====.  ',
+            ' /#----#\ ',
+            ' |#o  o#| ',
+            '  \====/  '
+        )
+    }
     $topChar = [string][char]0x2580
     $botChar = [string][char]0x2584
     $rst = $script:Gm.Reset
@@ -14904,7 +14982,7 @@ function Format-TuiStatusCard {
     $hdr = ' ' + $script:Gm.BoldOrange + 'Session Status' + $script:Gm.Reset + ' '
     $body = @(
         ($script:Gm.Grey1 + 'Model:       ' + $script:Gm.Fg1 + (Format-TuiText $Model) + $script:Gm.Grey1 + " (reasoning: view=$($script:ShowReasoning), effort=$effLabel) | Timeout: $($script:RequestTimeoutSec)s" + $script:Gm.Reset),
-        ($script:Gm.Grey1 + 'Permission:  ' + (Format-PermissionBadge -Permission $script:AgentPermission) + $script:Gm.Grey1 + " | Theme: $($script:ActiveTheme) | MaxSteps: $MaxSteps | Undo stack: $UndoCount" + $script:Gm.Reset),
+        ($script:Gm.Grey1 + 'Permission:  ' + (Format-PermissionBadge -Permission $script:AgentPermission) + $script:Gm.Grey1 + " | Theme: $($script:ActiveTheme)$(if ($script:NoColor) { ' (no-color)' }) | MaxSteps: $MaxSteps | Undo stack: $UndoCount" + $script:Gm.Reset),
         ($script:Gm.Grey1 + 'Context:     ' + (Format-ContextGauge -Tokens $st.est_tokens -MaxTokens $st.context_window_tokens -CompactTokens $st.compact_threshold_tokens -Width 12) + $script:Gm.Grey1 + " | Auto-compact: $compLabel | Msgs: $($st.messages)" + $script:Gm.Reset),
         ($script:Gm.Grey1 + 'API Tokens:  ' + $script:Gm.Aqua + "in=$inTok out=$outTok" + $script:Gm.Grey1 + " (total=$(Format-TokenCount -Tokens ($inTok + $outTok)))" + $script:Gm.Reset),
         ($script:Gm.Grey1 + 'Session:     ' + $script:Gm.Fg + "$(Format-TuiText $State.session_id) " + $script:Gm.Grey1 + "| Name: $(Format-TuiText $nmInfo) | Leaf: $(Format-TuiText $leafInfo)" + $script:Gm.Reset),
@@ -15038,14 +15116,14 @@ function Format-AgentCliHelp {
         '  -Tools <csv> | -ExcludeTools <csv>     Allowlist or denylist of built-in tools',
         '  -NoTools | -NoSkills | -NoContextFiles Disable tools, skills, or context markdown',
         '  -NoPromptTemplates | -HideReasoning    Disable slash templates or hide reasoning',
-        '  -Theme <id> | -Diagnostics             Select TrueColor theme or enable diagnostics',
+        '  -Theme <id> | -NoColor | -Diagnostics  Theme, plain no-ANSI mode, or diagnostics',
         '',
         'ENVIRONMENT (.env / $env:)',
         '  SHELLOSSUS_BASE_URL, SHELLOSSUS_MODEL, SHELLOSSUS_API_KEY (env/.env only),',
         '  SHELLOSSUS_WORKSPACE, SHELLOSSUS_CONTEXT_WINDOW, SHELLOSSUS_COMPACT_THRESHOLD,',
         '  SHELLOSSUS_REQUEST_TIMEOUT_SEC, SHELLOSSUS_STREAM, SHELLOSSUS_AUTH_HEADER,',
         '  SHELLOSSUS_MAX_TOKENS, SHELLOSSUS_TEMPERATURE, SHELLOSSUS_EXTRA_HEADERS,',
-        '  SHELLOSSUS_SEARCH_URL, SHELLOSSUS_THEME',
+        '  SHELLOSSUS_SEARCH_URL, SHELLOSSUS_THEME, NO_COLOR (disables ANSI/OSC output)',
         '',
         'MORE HELP',
         '  Get-Help .\shellossus.ps1 -Detailed    Full parameter descriptions',
@@ -15985,6 +16063,7 @@ if (-not $LibraryOnly) {
     }
     $script:OutputMode = if ($Mode) { $Mode.ToLower() } else { 'text' }
     if ($script:OutputMode -notin @('text', 'json')) { throw 'Mode must be text or json.' }
+    $null = Set-AgentNoColor -Enabled (Resolve-AgentNoColorSetting -Bound $script:StartupNoColorBound -Value $script:StartupNoColorValue)
     if ($Help -or (($PSBoundParameters.Keys -contains 'BaseUrl') -and ($BaseUrl -ceq '--help'))) {
         Write-AgentCliHelp -Mode $script:OutputMode
         return

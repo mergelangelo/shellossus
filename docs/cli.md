@@ -33,6 +33,8 @@ The configuration file is parsed strictly as plain `KEY=VALUE` data (never evalu
 | `SHELLOSSUS_TEMPERATURE` | `-Temperature` | *(unset)* | Optional sampling `temperature` (`0`..`2`, dot decimal) sent on chat requests. |
 | `SHELLOSSUS_EXTRA_HEADERS` | *(env / `.env` only)* | *(unset)* | Optional JSON object of static extra HTTP headers (up to 16 single-line string headers, e.g. `'{"X-Title":"shellossus","HTTP-Referer":"https://example.com"}'`). Rejects CRLF/control chars and reserved/auth header overrides; values of secret-named headers (`*key*`, `*token*`, `*secret*`, `*auth*`) are redacted from errors and `-Doctor`. |
 
+Shellossus also honors the standard `NO_COLOR` environment variable: any non-empty value disables ANSI colors and terminal OSC escape sequences (equivalent to `-NoColor`; pass `-NoColor:$false` to re-enable colors).
+
 ---
 
 ## Launch Parameters
@@ -92,6 +94,7 @@ The configuration file is parsed strictly as plain `KEY=VALUE` data (never evalu
 | `-NoSkills` | off | Disable discovery and `/skill:<name>` invocation of `SKILL.md` files. |
 | `-NoPromptTemplates` | off | Disable discovery and `/<template>` expansion of `.shellossus/prompts/*.md`. |
 | `-Theme <id>` | `gruvbox-material` | Palette: `gruvbox-material`, `catppuccin-mocha`, `tokyo-night`, `dracula`, `nord`, `one-dark`, `rose-pine`, `kanagawa`, `catppuccin-latte`. |
+| `-NoColor` | off (`NO_COLOR`) | Disable ANSI color codes and terminal OSC escape sequences for plain terminals and log redirection (auto-enabled when `$env:NO_COLOR` is non-empty; `-NoColor:$false` overrides). |
 | `-HideReasoning` | off | Start with model reasoning output hidden (`compact` is default). |
 | `-Diagnostics` | off | Enable pre-request capability and tool-sync diagnostics. |
 

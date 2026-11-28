@@ -513,6 +513,72 @@ try {
         $script:OscThemeApplied = $savedOscApplied
         $script:OutputMode = $savedOscMode
     }
+
+    # Regression: Set-AgentNoColor and Resolve-AgentNoColorSetting disable ANSI/OSC output while preserving theme spec for HTML export.
+    $savedNoColorEnv = (Get-Item -LiteralPath 'Env:NO_COLOR' -ErrorAction SilentlyContinue).Value
+    $savedNoColorFlag = $script:NoColor
+    $savedOscForNc = $script:OscThemeApplied
+    $savedThemeForNc = $script:ActiveTheme
+    $script:ncCaptured = @()
+    function Write-Host {
+        param([Parameter(Position = 0, ValueFromRemainingArguments = $true)]$Object, [switch]$NoNewline, $ForegroundColor, $BackgroundColor)
+        $script:ncCaptured += (($Object | ForEach-Object { [string]$_ }) -join ' ')
+    }
+    try {
+        Remove-Item -LiteralPath 'Env:NO_COLOR' -ErrorAction SilentlyContinue
+        Assert-True (-not (Resolve-AgentNoColorSetting -Bound $false -Value $false)) 'Unset NO_COLOR unexpectedly enabled NoColor.'
+        $env:NO_COLOR = ''
+        Assert-True (-not (Resolve-AgentNoColorSetting -Bound $false -Value $false)) 'Empty NO_COLOR unexpectedly enabled NoColor.'
+        $env:NO_COLOR = '1'
+        Assert-True (Resolve-AgentNoColorSetting -Bound $false -Value $false) 'Non-empty NO_COLOR did not enable NoColor.'
+        Assert-True (-not (Resolve-AgentNoColorSetting -Bound $true -Value $false)) 'Explicit -NoColor:$false did not override NO_COLOR.'
+        Remove-Item -LiteralPath 'Env:NO_COLOR' -ErrorAction SilentlyContinue
+        Assert-True (Resolve-AgentNoColorSetting -Bound $true -Value $true) 'Explicit -NoColor did not enable NoColor.'
+
+        $null = Set-AgentNoColor -Enabled $true
+        $null = Set-AgentTheme -Name 'tokyo-night'
+        Assert-True ($script:ActiveTheme -eq 'tokyo-night' -and $script:ActiveThemeSpec.bg0 -eq '#1a1b26') 'NoColor mode cleared ActiveThemeSpec needed for HTML export.'
+        foreach ($pk in $script:Gm.Keys) {
+            Assert-True ($script:Gm[$pk] -ceq '') "Palette key '$pk' was non-empty in NoColor mode."
+        }
+        $ncMascotCompact = @(Get-TuiMascotLines -Mode 'compact')
+        $ncMascotFull = @(Get-TuiMascotLines -Mode 'full')
+        Assert-True ($ncMascotCompact.Count -eq 4 -and $ncMascotCompact[0].Length -eq 10) 'NoColor compact mascot dimensions mismatch.'
+        Assert-True ($ncMascotFull.Count -eq 8 -and $ncMascotFull[0].Length -eq 20) 'NoColor full mascot dimensions mismatch.'
+
+        $ncState = @{ session_id = 'nc-1'; messages = @(@{ role = 'user'; content = 'hi' }) }
+        $script:OscThemeApplied = $false
+        $script:ncCaptured = @()
+        Write-TuiStartupBanner -RootPath $ws -ConfigDir '' -Model 'test-model'
+        Write-TuiPromptFrame -State $ncState -Root $ws -Model 'test-model' -UndoCount 1
+        Write-TuiMascotCard -Mode 'full'
+        Write-AgentReply -Content "# Heading`n`nHello **bold** and *italic* ``code```n`n| A | B |`n| - | - |`n| 1 | 2 |"
+        $ncJoined = ($script:ncCaptured -join "`n")
+        $ncDiff = @(Format-UnifiedDiff -Path 'a.txt' -ToolName 'edit_file' -Before "old`nline" -After "new`nline") -join "`n"
+        $ncStatus = @(Format-TuiStatusCard -State $ncState -Model 'test-model' -MaxSteps 50 -SessionFile '' -UndoCount 0) -join "`n"
+        $ncHelp = @(Format-TuiHelpCard) -join "`n"
+        Assert-True (-not $script:OscThemeApplied) 'NoColor mode unexpectedly marked OscThemeApplied.'
+        Assert-True ((-not $ncJoined.Contains($script:Esc)) -and (-not $ncDiff.Contains($script:Esc)) -and (-not $ncStatus.Contains($script:Esc)) -and (-not $ncHelp.Contains($script:Esc))) 'NoColor mode emitted ANSI or OSC escape sequences.'
+        Assert-True ($ncStatus.Contains('tokyo-night (no-color)')) "Format-TuiStatusCard did not indicate no-color mode: $ncStatus"
+
+        $ncHtmlPath = Join-Path $ws 'nocolor-export.html'
+        $null = Export-AgentSessionHtml -State $ncState -OutputPath $ncHtmlPath -Model 'test-model'
+        $ncHtmlText = Get-Content -LiteralPath $ncHtmlPath -Raw -Encoding UTF8
+        Assert-True ($ncHtmlText.Contains('#1a1b26')) 'HTML export lost theme colors under NoColor mode.'
+        Remove-Item -LiteralPath $ncHtmlPath -Force -ErrorAction SilentlyContinue
+
+        $null = Set-AgentNoColor -Enabled $false
+        Assert-True ($script:Gm.Reset -ceq "$script:Esc[0m" -and $script:Gm.OscInit.Contains('#1a1b26')) 'Disabling NoColor did not restore TrueColor palette.'
+    }
+    finally {
+        Remove-Item Function:\Write-Host -ErrorAction SilentlyContinue
+        Remove-Variable -Name ncCaptured -Scope Script -ErrorAction SilentlyContinue
+        if ($null -eq $savedNoColorEnv) { Remove-Item -LiteralPath 'Env:NO_COLOR' -ErrorAction SilentlyContinue }
+        else { $env:NO_COLOR = $savedNoColorEnv }
+        $script:NoColor = $savedNoColorFlag
+        $null = Set-AgentTheme -Name $savedThemeForNc
+        $script:OscThemeApplied = $savedOscForNc
+    }
 }
 finally {
     Remove-Item Function:\Read-Host -ErrorAction SilentlyContinue

@@ -16,6 +16,7 @@ if (-not $LibraryOnly) {
     }
     $script:OutputMode = if ($Mode) { $Mode.ToLower() } else { 'text' }
     if ($script:OutputMode -notin @('text', 'json')) { throw 'Mode must be text or json.' }
+    $null = Set-AgentNoColor -Enabled (Resolve-AgentNoColorSetting -Bound $script:StartupNoColorBound -Value $script:StartupNoColorValue)
     if ($Help -or (($PSBoundParameters.Keys -contains 'BaseUrl') -and ($BaseUrl -ceq '--help'))) {
         Write-AgentCliHelp -Mode $script:OutputMode
         return
