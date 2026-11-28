@@ -323,7 +323,7 @@ try {
         # Standalone -Help / -h / --help (text and JSON) and comment-based Get-Help work without requiring config, workspace, or network.
         $reqBeforeHelp = $global:ShellossusDoctorFixture.requests
         $helpTextOut = (& $entryPoint -Help -ConfigPath $cliConfig -Workspace $blockedPath | Out-String).Trim()
-        Assert-True ($helpTextOut.Contains("shellossus v$($script:AgentVersion)") -and $helpTextOut.Contains('QUICK START') -and $helpTextOut.Contains('Get-Help .\shellossus.ps1 -Detailed') -and (-not $helpTextOut.Contains('-LibraryOnly')) -and (-not $helpTextOut.Contains('-InternalWorker'))) "Unexpected -Help text output: '$helpTextOut'"
+        Assert-True ($helpTextOut.Contains("shellossus v$($script:AgentVersion)") -and $helpTextOut.Contains('QUICK START') -and $helpTextOut.Contains('Get-Help .\shellossus.ps1 -Detailed') -and $helpTextOut.Contains('SHELLOSSUS_CONTEXT_WINDOW') -and $helpTextOut.Contains('SHELLOSSUS_COMPACT_THRESHOLD') -and $helpTextOut.Contains('SHELLOSSUS_REQUEST_TIMEOUT_SEC') -and $helpTextOut.Contains('SHELLOSSUS_MAX_TOKENS') -and $helpTextOut.Contains('SHELLOSSUS_TEMPERATURE') -and (-not $helpTextOut.Contains('-LibraryOnly')) -and (-not $helpTextOut.Contains('-InternalWorker'))) "Unexpected -Help text output: '$helpTextOut'"
         $helpAliasOut = (& $entryPoint -h -ConfigPath $cliConfig -Workspace $blockedPath | Out-String).Trim()
         Assert-True ($helpAliasOut -ceq $helpTextOut) '-h alias output did not match -Help output.'
         $helpDoubleDashOut = (& $entryPoint --help -ConfigPath $cliConfig -Workspace $blockedPath | Out-String).Trim()
