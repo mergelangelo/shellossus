@@ -99,9 +99,11 @@ function Resolve-AgentRoleCanonicalName {
         'auditor' { return 'audit' }
         'review' { return 'audit' }
         'reviewer' { return 'audit' }
+        'security' { return 'audit' }
         'craft' { return 'craft' }
         'worker' { return 'craft' }
         'coder' { return 'craft' }
+        'implementer' { return 'craft' }
         'builder' { return 'craft' }
         'self' { return 'craft' }
         'default' { return 'craft' }
