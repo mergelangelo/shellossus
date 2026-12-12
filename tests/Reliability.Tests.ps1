@@ -66,6 +66,41 @@ try {
     }
 
     & {
+        # Exercise the bundled entrypoint, where module defaults share scope with CLI parameters.
+        $root = Join-Path $workspacePath 'cli-options'
+        $skillDir = Join-Path $root 'skills/launch-skill'
+        $promptDir = Join-Path $root '.shellossus/prompts'
+        New-Item -ItemType Directory -Path $skillDir, $promptDir -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $skillDir 'SKILL.md') -Value 'Test skill' -Encoding Ascii
+        Set-Content -LiteralPath (Join-Path $promptDir 'demo.md') -Value 'Expanded prompt' -Encoding Ascii
+        $entryPoint = "$PSScriptRoot\..\shellossus.ps1"
+        $launch = @{
+            Workspace = $root; ConfigPath = (Join-Path $envData.TestRoot 'cli-options.env')
+            BaseUrl = 'http://127.0.0.1/v1'; Model = 'test-model'; Stream = $false
+            Mode = 'json'; NoSession = $true; Prompt = '/demo'
+        }
+        $capture = @{}
+        function Invoke-WebRequest {
+            param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+            $capture.request = $Body | ConvertFrom-Json
+            Set-Content -LiteralPath $OutFile -Encoding Ascii -Value '{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}'
+        }
+
+        $null = & $entryPoint @launch 6>&1
+        Assert-True ($capture.request.tools.function.name -contains 'read_file') 'Default launch omitted read_file.'
+        Assert-True ($capture.request.messages[0].content.Contains('launch-skill')) 'Default launch omitted the test skill.'
+        Assert-True ($capture.request.messages[-1].content -eq 'Expanded prompt') 'Default launch did not expand the test template.'
+
+        $events = @(& $entryPoint @launch -NoTools -NoSkills -NoPromptTemplates -Diagnostics -ReasoningEffort high 6>&1 |
+            ForEach-Object { [string]$_ | ConvertFrom-Json })
+        Assert-True ($capture.request.tools.Count -eq 0) '-NoTools sent tool definitions to the model.'
+        Assert-True (-not $capture.request.messages[0].content.Contains('launch-skill')) '-NoSkills included the test skill.'
+        Assert-True ($capture.request.messages[-1].content -eq '/demo') '-NoPromptTemplates expanded the test template.'
+        Assert-True ($capture.request.reasoning_effort -eq 'high') '-ReasoningEffort was lost before dispatch.'
+        Assert-True ($events.type -contains 'diagnostics') '-Diagnostics omitted the JSONL diagnostics event.'
+    }
+
+    & {
         $sessionFile = Join-Path $envData.TestRoot 'shared-session.jsonl'
         $oldState = @{ messages = @(@{ role = 'system'; content = 'sys' }, @{ role = 'user'; content = 'Original' }) }
         Save-AgentSession -SessionFile $sessionFile -State $oldState -Workspace $workspacePath -Model 'test-model'

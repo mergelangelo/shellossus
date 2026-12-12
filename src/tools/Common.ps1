@@ -4,14 +4,12 @@ $script:CurrentTurnWrites = @()
 $script:AgentPermission = 'Ask'
 $script:OutputMode = 'text'
 $script:ShowReasoning = 'compact'
-$script:ReasoningEffort = ''
-$script:NoTools = $false
+# The bundled param block already initializes ReasoningEffort, NoTools and Diagnostics.
 $script:EnabledTools = @()
 $script:ExcludedTools = @()
 $script:ActiveSessionId = ''
 $script:ActiveSessionFile = ''
 $script:ActiveModelId = ''
-$script:Diagnostics = $false
 $script:MaxRepeatToolCalls = 3
 $script:ActiveWorkspace = ''
 $script:ActiveEndpoint = ''

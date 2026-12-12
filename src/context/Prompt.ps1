@@ -1,9 +1,6 @@
 # System prompt assembly (SOUL.md, MEMORY.md, AGENTS.md, SYSTEM.md) and capability state synchronization.
 
-# The bundled script parameter shares this scope with the context readers.
-$script:NoContextFiles = [bool]$NoContextFiles
-$script:NoSkills = $false
-$script:NoPromptTemplates = $false
+# NoContextFiles, NoSkills and NoPromptTemplates are bound in this scope by the bundled script.
 $script:SkillsByName = @{}
 $script:AgentRolesByName = @{}
 $script:ContextWindowTokens = 128000

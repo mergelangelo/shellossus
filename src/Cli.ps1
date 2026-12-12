@@ -323,16 +323,11 @@ if (-not $LibraryOnly) {
     $script:StartupAgentPermission = $Permission
     $script:StartupPermissionSpecified = ($PSBoundParameters.Keys -contains 'Permission')
     if ($env:SHELLOSSUS_SUB_AUTO_WEB -eq '1') { $script:AutoApproveWeb = $true }
-    $script:Diagnostics = [bool]$Diagnostics
-    $script:NoTools = [bool]$NoTools
     $script:EnabledTools = @(if ($Tools) { $Tools -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } })
     $script:ExcludedTools = @(if ($ExcludeTools) { $ExcludeTools -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } })
-    $script:NoSkills = [bool]$NoSkills
-    $script:NoPromptTemplates = [bool]$NoPromptTemplates
     if ($HideReasoning) { $script:ShowReasoning = 'hide' }
-    if ($ReasoningEffort) {
-        if ($ReasoningEffort -notin @('low', 'medium', 'high')) { throw 'ReasoningEffort must be low, medium, or high.' }
-        $script:ReasoningEffort = $ReasoningEffort
+    if ($ReasoningEffort -and $ReasoningEffort -notin @('low', 'medium', 'high')) {
+        throw 'ReasoningEffort must be low, medium, or high.'
     }
     $endpoint = ''
     $agentKey = ''
