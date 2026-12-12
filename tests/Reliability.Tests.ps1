@@ -100,6 +100,65 @@ try {
         Assert-True ($events.type -contains 'diagnostics') '-Diagnostics omitted the JSONL diagnostics event.'
     }
 
+    # A fork can read a file the parent wrote. Only the child's read belongs in its report.
+    & {
+        $savedState = $script:ActiveState
+        $root = Join-Path $workspacePath 'fork-report'
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $root 'shared.txt') -Value 'parent data' -Encoding Ascii
+        $mock = @{ step = 0; compacted = $false }
+        function Invoke-WebRequest {
+            param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+            $payload = $Body | ConvertFrom-Json
+            if ($payload.messages[0].content -like '*context compaction assistant*') {
+                $choice = @{ finish_reason = 'stop'; message = @{ content = 'Earlier work summarized.' } }
+            }
+            else {
+                $mock.step++
+                if ($mock.step -le 2) {
+                    $fn = if ($mock.step -eq 1) { @{ name = 'read_file'; arguments = '{"path":"shared.txt"}' } }
+                    else { @{ name = 'list_files'; arguments = '{"path":"."}' } }
+                    $call = @{ id = "child-$($mock.step)"; type = 'function'; function = $fn }
+                    $choice = @{ finish_reason = 'tool_calls'; message = @{ content = ''; tool_calls = @($call) } }
+                }
+                elseif ($mock.step -eq 3) {
+                    # Force overflow recovery to compact the first child step with the parent history.
+                    throw 'context_length_exceeded'
+                }
+                else {
+                    $mock.compacted = $payload.messages[1].content.StartsWith('[Compacted Conversation Summary]')
+                    $choice = @{ finish_reason = 'stop'; message = @{ content = 'Child reply.' } }
+                }
+            }
+            @{ choices = @($choice) } | ConvertTo-Json -Depth 10 -Compress | Set-Content -LiteralPath $OutFile -Encoding Ascii
+        }
+        try {
+            $script:ActiveState = @{ messages = @(
+                @{ role = 'system'; content = 'sys' },
+                @{ role = 'user'; content = 'Prepare the file.' },
+                @{ role = 'assistant'; tool_calls = @(
+                    @{ id = 'parent-read'; type = 'function'; function = @{ name = 'read_file'; arguments = '{"path":"parent.txt"}' } },
+                    @{ id = 'parent-write'; type = 'function'; function = @{ name = 'write_file'; arguments = '{"path":"shared.txt","content":"parent data"}' } }
+                ) },
+                @{ role = 'tool'; tool_call_id = 'parent-read'; content = '{"text":"source"}' },
+                @{ role = 'tool'; tool_call_id = 'parent-write'; content = '{"status":"written"}' },
+                @{ role = 'assistant'; content = 'Parent reply.' }
+            ) }
+            $subArgs = @{ Root = $root; RoleName = 'recon'; ContextMode = 'fork'; TaskPrompt = 'Inspect the file.' }
+            $limited = Invoke-SubagentInProcess @subArgs -MaxSteps 1
+            $mock.step = 0
+            $report = Invoke-SubagentInProcess @subArgs -MaxSteps 3
+
+            Assert-True ($mock.compacted -and $report.output -eq 'Child reply.') 'The fork did not complete after compaction.'
+            Assert-True ($report.steps_used -eq 3 -and $report.modified_files.Count -eq 0 -and ($report.read_files -join ',') -eq 'shared.txt') 'Compaction lost a child step or attributed parent files to the child.'
+            Assert-True ($limited.status -eq 'step_limit_reached' -and $limited.output -eq '') 'A stopped fork returned the parent reply.'
+            Assert-True ($limited.steps_used -eq 1 -and $limited.modified_files.Count -eq 0 -and ($limited.read_files -join ',') -eq 'shared.txt') 'A read-only fork inherited parent operations.'
+        }
+        finally {
+            $script:ActiveState = $savedState
+        }
+    }
+
     & {
         $sessionFile = Join-Path $envData.TestRoot 'shared-session.jsonl'
         $oldState = @{ messages = @(@{ role = 'system'; content = 'sys' }, @{ role = 'user'; content = 'Original' }) }

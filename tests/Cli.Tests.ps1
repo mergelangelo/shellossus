@@ -608,6 +608,9 @@ try {
     Invoke-AgentTurn -State $forkParentState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 6 -MaxRepeatCalls 2
     Assert-True (-not (Get-Variable -Name ActiveApiKey -Scope Script -ErrorAction SilentlyContinue)) 'A completed library turn retained its credential in script scope.'
     Assert-True ($script:forkedSawPriorHistory -and (-not $forkParentState.loop_detected) -and $forkParentState.messages[-1].content -eq 'Verified v2 after subagent edit.') 'run_agent context=fork or mutationEpoch advancement after subagent edit failed.'
+    $forkReport = ($forkParentState.messages | Where-Object { $_.tool_call_id -eq 'fk-sub' }).content | ConvertFrom-Json
+    Assert-True ($forkReport.steps_used -eq 2 -and $forkReport.output -eq 'Subagent updated fork-edit.txt to v2.') 'Forked subagent counted parent steps or lost its own reply.'
+    Assert-True ($forkReport.modified_files.Count -eq 1 -and $forkReport.modified_files[0] -eq 'fork-edit.txt') 'Forked subagent did not report its own edit.'
     $script:AgentPermission = 'Ask'
 
     # TUI REPL command alias resolution, status dashboard card, and tree card rendering.

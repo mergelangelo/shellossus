@@ -114,7 +114,9 @@ tools: read_file, grep_files, find_files
 Inspect target SQL scripts for table scans, lock escalation risks, and non-SARGable predicates.
 ```
 
-`run_agent` supports single tasks (`prompt`), parallel `ReadOnly` worker pools (`parallel[]`, 1..8 tasks), and sequential multi-step workflows (`pipeline[]`, 1..8 steps passing `{previous}` or `$PREVIOUS`), with `context: "clean"` (default) or `"fork"`. See [`examples/agents/sql-auditor.md`](../examples/agents/sql-auditor.md).
+`run_agent` supports single tasks (`prompt`), parallel `ReadOnly` worker pools (`parallel[]`, 1..8 tasks), and sequential workflows (`pipeline[]`, 1..8 steps passing `{previous}` or `$PREVIOUS`). See [`examples/agents/sql-auditor.md`](../examples/agents/sql-auditor.md).
+
+Single tasks and pipeline steps start with a clean context by default. Set `context: "fork"` to share prior conversation history with a subagent. Its report covers only its own replies, steps, and file operations, including those before automatic context compaction. Parallel tasks always use a clean context.
 
 ---
 

@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 - The standalone script now respects `-NoTools`, `-NoSkills`, `-NoPromptTemplates`, `-Diagnostics`, and `-ReasoningEffort` at startup.
+- Forked subagents now report only their own replies, steps, and file operations, even after automatic context compaction.
 
 ## [0.10.0] - 2026-11-28
 

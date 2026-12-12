@@ -146,6 +146,9 @@ function Invoke-SubagentInProcess {
             usage_output_tokens = 0
         }
         Sync-AgentCapabilities -State $childState -Root $Root | Out-Null
+        # Compaction rewrites messages, but the tree retains every step in append order.
+        Ensure-SessionTree -State $childState
+        $firstChildEntry = $childState.tree_entries.Count
         if ($script:OutputMode -ne 'json') {
             Write-Host ("`n  " + $script:Gm.Grey0 + $script:Box.TL + $script:Box.H + ' ' + $script:Gm.Aqua + $script:Box.Arrow + (" run_agent:{0} " -f (Format-TuiText $roleObj.name)) + $script:Gm.Yellow + ("[{0}; context={1}] " -f $effPerm, $ContextMode) + $script:Gm.Grey1 + (Invoke-TruncateLine -Line (Format-TuiText $TaskPrompt) -MaxChars 80).text + $script:Gm.Reset)
         }
@@ -154,15 +157,20 @@ function Invoke-SubagentInProcess {
             if ($childState.usage_input_tokens) { $savedState.usage_input_tokens = [int]$savedState.usage_input_tokens + [int]$childState.usage_input_tokens }
             if ($childState.usage_output_tokens) { $savedState.usage_output_tokens = [int]$savedState.usage_output_tokens + [int]$childState.usage_output_tokens }
         }
+        # Summaries may include parent files. Count only the child's actual calls and replies.
+        $childMessages = @(for ($i = $firstChildEntry; $i -lt $childState.tree_entries.Count; $i++) {
+            $entry = $childState.tree_entries[$i]
+            if ($entry.role -in @('assistant', 'tool')) { $entry }
+        })
         $replyText = ''
         $assistantSteps = 0
-        foreach ($cm in @($childState.messages)) {
+        foreach ($cm in $childMessages) {
             if ($cm.role -eq 'assistant') {
                 $assistantSteps++
                 if ($cm.content) { $replyText = [string]$cm.content }
             }
         }
-        $fileOps = Get-CompactionFileOperations -Messages $childState.messages
+        $fileOps = Get-CompactionFileOperations -Messages $childMessages
         $subStatus = if ($childState.step_limit_reached) { 'step_limit_reached' } elseif ($childState.loop_detected) { 'loop_detected' } else { 'completed' }
         if ($script:OutputMode -ne 'json') {
             Write-Host ('  ' + $script:Gm.Grey0 + $script:Box.BL + $script:Box.H + ' ' + $script:Gm.Green + $script:Box.Check + ' ' + $script:Gm.Grey2 + ("run_agent:{0} {1} ({2} steps, read:{3}, modified:{4})" -f (Format-TuiText $roleObj.name), (Format-TuiText $subStatus), $assistantSteps, @($fileOps.read_files).Count, @($fileOps.modified_files).Count) + $script:Gm.Reset)
