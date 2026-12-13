@@ -754,6 +754,37 @@ try {
         $script:OutputMode = 'json'
     }
 
+    # A staged replacement must neither drop execute bits nor expose private files.
+    if ($env:OS -ne 'Windows_NT' -and $null -ne (Get-Item -LiteralPath $workspacePath).UnixFileMode) {
+        $modePath = Join-Path $workspacePath 'mode.txt'
+        foreach ($mode in @(493, 384)) { # 0755, 0600
+            Set-AgentUtf8Content -LiteralPath $modePath -Value 'before'
+            Set-ItemProperty -LiteralPath $modePath -Name UnixFileMode -Value $mode -ErrorAction Stop
+            $script:CurrentTurnWrites = @()
+            foreach ($tool in @(
+                @{ name = 'edit_file'; arguments = '{"path":"mode.txt","old_text":"before","new_text":"edited"}' }
+                @{ name = 'write_file'; arguments = '{"path":"mode.txt","content":"","overwrite":true}' }
+            )) {
+                $write = Invoke-AgentTool -Root $workspacePath -Call @{ function = $tool } | ConvertFrom-Json
+                Assert-True ($write.status -eq 'written') "$($tool.name) failed: $($write.error)"
+                $testBackups += $write.backup
+                Assert-True ([int](Get-Item -LiteralPath $modePath).UnixFileMode -eq $mode) "$($tool.name) changed Unix permission bits ($mode)."
+            }
+            Invoke-AgentUndo -State @{ messages = @() } -UndoEntry @{ messages = @(); writes = @($script:CurrentTurnWrites) }
+            Assert-True ([int](Get-Item -LiteralPath $modePath).UnixFileMode -eq $mode -and (Get-Content -LiteralPath $modePath -Raw) -ceq 'before') 'Undo lost original permissions or content.'
+        }
+        $script:CurrentTurnWrites = @()
+        $modeSnapshot = Read-AgentEditableFile -Path $modePath
+        Set-ItemProperty -LiteralPath $modePath -Name UnixFileMode -Value 448
+        $modeConflict = ''
+        try {
+            Invoke-AgentStagedWrite -Root $workspacePath -Name 'edit_file' -Arguments @{ path = 'mode.txt' } -OriginalFile $modeSnapshot -After 'edited'
+        }
+        catch { $modeConflict = $_.Exception.Message }
+        Assert-True ($modeConflict -like '*changed during confirmation*' -and $script:CurrentTurnWrites.Count -eq 0) 'A permission change after the snapshot did not stop the edit.'
+        Assert-True ([int](Get-Item -LiteralPath $modePath).UnixFileMode -eq 448 -and (Get-Content -LiteralPath $modePath -Raw) -ceq 'before') 'A conflicting edit overwrote manual changes.'
+    }
+
     # Both overwrite and edit preserve the existing newline convention.
     foreach ($case in @(
         @{ before = "a`r`nb`r`n"; incoming = "a`nc`n"; expected = "a`r`nc`r`n" },

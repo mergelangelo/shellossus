@@ -149,11 +149,21 @@ function Read-AgentEditableFile {
         if ((Read-AgentUndoContent -Path $snapshot.FullName -Hash) -cne $hash) {
             throw 'Invalid or unsupported file encoding. Expected UTF-8 or BOM-marked UTF-16.'
         }
-        return @{ text = $text; encoding = $encoding; hash = $hash }
+        $unixMode = if ($env:OS -ne 'Windows_NT') { $item.UnixFileMode } else { $null }
+        return @{ text = $text; encoding = $encoding; hash = $hash; unix_mode = $unixMode }
     }
     finally {
         Remove-Item -LiteralPath $snapshot.FullName -Force -ErrorAction SilentlyContinue
     }
+}
+
+function Test-AgentEditableFileUnchanged {
+    param([string]$Path, $OriginalFile)
+    if ($null -ne $OriginalFile.unix_mode -and
+        $OriginalFile.unix_mode -ne (Get-Item -LiteralPath $Path -Force -ErrorAction Stop).UnixFileMode) {
+        return $false
+    }
+    return ((Read-AgentUndoContent -Path $Path -Hash) -ceq $OriginalFile.hash)
 }
 
 function Invoke-AgentStagedWrite {
@@ -218,6 +228,18 @@ function Invoke-AgentStagedWrite {
         $encoding = if ($originalFile) { $originalFile.encoding }
         elseif ($Arguments.path -like '*.ps1' -and $after -match '[^\x00-\x7F]') { 'utf8BOM' }
         else { 'utf8NoBOM' }
+        if ($null -ne $originalFile.unix_mode) {
+            # Keep staged contents private until verification is complete.
+            Set-ItemProperty -LiteralPath $stageFile.FullName -Name UnixFileMode -Value 384 -ErrorAction Stop
+        }
+        elseif ($originalFile -and $env:OS -ne 'Windows_NT') {
+            # Older Unix hosts lack UnixFileMode. Inherit permissions via the file provider.
+            $path = Resolve-AgentPath -Root $Root -RelativePath $Arguments.path
+            if (-not (Test-AgentEditableFileUnchanged -Path $path -OriginalFile $originalFile)) {
+                throw 'File changed during confirmation. No write performed.'
+            }
+            Copy-Item -LiteralPath $path -Destination $stageFile.FullName -Force -ErrorAction Stop
+        }
         Set-AgentEditableContent -Path $stageFile.FullName -Text $after -Encoding $encoding
         $stagedCheck = Read-AgentUndoContent -Path $stageFile.FullName
         if (-not $after.Equals($stagedCheck, [StringComparison]::Ordinal) -or
@@ -227,13 +249,21 @@ function Invoke-AgentStagedWrite {
         $afterHash = Read-AgentUndoContent -Path $stageFile.FullName -Hash
         if ($null -ne $before) {
             $path = Resolve-AgentPath -Root $Root -RelativePath $Arguments.path
-            if ((Read-AgentUndoContent -Path $path -Hash) -cne $originalFile.hash) {
+            if (-not (Test-AgentEditableFileUnchanged -Path $path -OriginalFile $originalFile)) {
                 throw 'File changed during confirmation. No write performed.'
             }
             $backup = New-AgentUndoBackup -Path $path -Before $before -BeforeHash $originalFile.hash
             $backupPath = $backup.FullName
+            if ($null -ne $originalFile.unix_mode) {
+                # Preserve rwx bits only, never grant setuid/setgid to new content.
+                $mode = [int]$originalFile.unix_mode -band 511
+                Set-ItemProperty -LiteralPath $stageFile.FullName -Name UnixFileMode -Value $mode -ErrorAction Stop
+                if ([int](Get-Item -LiteralPath $stageFile.FullName -Force -ErrorAction Stop).UnixFileMode -ne $mode) {
+                    throw 'Could not preserve Unix file permissions. No write performed.'
+                }
+            }
             $path = Resolve-AgentPath -Root $Root -RelativePath $Arguments.path
-            if ((Read-AgentUndoContent -Path $path -Hash) -cne $originalFile.hash) {
+            if (-not (Test-AgentEditableFileUnchanged -Path $path -OriginalFile $originalFile)) {
                 throw 'File changed before replacement. No write performed.'
             }
             if ($script:OutputMode -ne 'json') {

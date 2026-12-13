@@ -50,6 +50,7 @@ Set the permission mode at launch (`-Permission <Mode>`) or switch at any time d
 ## Safe File Writes & `/undo` Protection
 
 ### Transactional Staged Writes & Encoding Integrity
+- On Unix hosts exposing `UnixFileMode`, `edit_file` and `write_file` preserve and verify the existing read, write and execute bits. A permission change during confirmation cancels the write. Special mode bits are omitted. Older Unix hosts rely on the PowerShell file provider to copy permissions.
 - **Staging & Verification:** `Invoke-AgentWrite` and `Invoke-AgentMemory` write updated content to a temporary file first, verify the staged content, confirm the target file did not change on disk during user confirmation, create a verified backup, and replace the target atomically via `Move-Item -Force`.
 - **Encoding & BOM Preservation:** `write_file` and `edit_file` support UTF-8 (with or without BOM) and BOM-marked UTF-16 LE / UTF-16 BE. Existing files must round-trip byte-identically through their detected encoding before modification, preserving encoding, BOM, and `CRLF`/`LF` line endings. New files default to UTF-8 without BOM — except new `.ps1` files containing non-ASCII characters, which receive a UTF-8 BOM so Windows PowerShell 5.1 parses them cleanly.
 - **Fail-Closed Memory Reads:** Unreadable existing `MEMORY.md` files abort modification rather than being treated as empty.
