@@ -299,8 +299,28 @@ function Get-AgentHttpRetryDelay {
     return ($base + $jitter)
 }
 
+function Set-AgentTurnOutcome {
+    param($State, [int]$Step, [string]$Status, [hashtable]$Transaction)
+    # In-process subagents report their status through the run_agent tool result.
+    if ($script:OutputMode -ne 'json' -or $script:SubagentDepth -gt 0) { return }
+    $payload = @{
+        step = $Step
+        status = $Status
+        usage_input_tokens = [int]$State.usage_input_tokens
+        usage_output_tokens = [int]$State.usage_output_tokens
+    }
+    if ($Status -eq 'loop_detected') { $payload.tool = $State.repeated_tool }
+    if ($null -ne $Transaction) {
+        # The CLI publishes this only after saving the session and committing the turn.
+        $Transaction.pending_turn_end = $payload
+    }
+    else {
+        Write-AgentJsonEvent -EventType 'turn_end' -Payload $payload
+    }
+}
+
 function Invoke-AgentTurn {
-    param($State, [string]$Endpoint, [string]$ModelId, [string]$ApiKey, [string]$Root, [int]$Steps = 50, [int]$MaxRepeatCalls = 0)
+    param($State, [string]$Endpoint, [string]$ModelId, [string]$ApiKey, [string]$Root, [int]$Steps = 50, [int]$MaxRepeatCalls = 0, [hashtable]$Transaction = $null)
     if (-not (Test-ValidConversationBoundary -Messages $State.messages)) {
         Clear-WorkspaceWalkCache
         throw 'Cannot send conversation with inconsistent tool calls or results.'
@@ -510,12 +530,7 @@ function Invoke-AgentTurn {
         }
         if ($message.content -and $script:OutputMode -ne 'json' -and (-not $stepStreamedContent)) { Write-AgentReply -Content $message.content }
         if (-not $message.tool_calls) {
-            Write-AgentJsonEvent -EventType 'turn_end' -Payload @{
-                step = $step
-                status = 'completed'
-                usage_input_tokens = [int]$State.usage_input_tokens
-                usage_output_tokens = [int]$State.usage_output_tokens
-            }
+            Set-AgentTurnOutcome -State $State -Step $step -Status 'completed' -Transaction $Transaction
             return
         }
         $loopAborted = $false
@@ -723,13 +738,7 @@ function Invoke-AgentTurn {
             if ($script:OutputMode -ne 'json') {
                 Write-Host ($script:Gm.Yellow + "Loop detected: repeated identical calls to '$(Format-TuiText $State.repeated_tool)'. Turn stopped (completed edits are preserved; use /undo to revert)." + $script:Gm.Reset)
             }
-            Write-AgentJsonEvent -EventType 'turn_end' -Payload @{
-                step = $step
-                status = 'loop_detected'
-                tool = $State.repeated_tool
-                usage_input_tokens = [int]$State.usage_input_tokens
-                usage_output_tokens = [int]$State.usage_output_tokens
-            }
+            Set-AgentTurnOutcome -State $State -Step $step -Status 'loop_detected' -Transaction $Transaction
             return
         }
     }
@@ -737,12 +746,7 @@ function Invoke-AgentTurn {
     if ($script:OutputMode -ne 'json') {
         Write-Host ($script:Gm.Yellow + 'Step limit reached. Use /continue to keep going, or /clear to start over.' + $script:Gm.Reset)
     }
-    Write-AgentJsonEvent -EventType 'turn_end' -Payload @{
-        step = $Steps
-        status = 'step_limit_reached'
-        usage_input_tokens = [int]$State.usage_input_tokens
-        usage_output_tokens = [int]$State.usage_output_tokens
-    }
+    Set-AgentTurnOutcome -State $State -Step $Steps -Status 'step_limit_reached' -Transaction $Transaction
     }
     finally {
         Clear-WorkspaceWalkCache

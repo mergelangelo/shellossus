@@ -63,6 +63,84 @@ try {
         Assert-True ($mock.posts -eq 3 -and $results.Count -eq 3) 'MaxRepeatCalls=1 did not stop after the warning.'
         Assert-True ($results[0].text -eq 'expected data') 'The first call was blocked by the repeat guard or scoped context.'
         Assert-True ($results[1].status -eq 'repeated_call_warning' -and $results[2].status -eq 'loop_detected') 'MaxRepeatCalls=1 did not warn on the first repeat and stop on the next.'
+        $ends = @($mock.events | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.type -eq 'turn_end' })
+        Assert-True ($ends.Count -eq 1 -and $ends[0].status -eq 'loop_detected' -and $ends[0].tool -eq 'read_file' -and $ends[0].step -eq 2) 'JSONL lost the loop guard outcome.'
+    }
+
+    # Inspect the filesystem when the client receives turn_end, before the script returns.
+    & {
+        $entryPoint = "$PSScriptRoot\..\shellossus.ps1"
+        $launch = @{
+            Workspace = $workspacePath; ConfigPath = (Join-Path $envData.TestRoot 'turn-end.env')
+            BaseUrl = 'http://127.0.0.1/v1'; Model = 'test-model'; Stream = $false
+            Mode = 'json'; Permission = 'AutoEdit'; Prompt = 'Create the file.'; SessionDir = $envData.TestRoot
+        }
+        $probe = @{ path = (Join-Path $workspacePath 'turn-end.txt'); events = @(); ends = @() }
+        function Invoke-WebRequest {
+            param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+            $request = $Body | ConvertFrom-Json
+            if ($request.messages[-1].role -eq 'user') {
+                $call = @{ id = 'create'; type = 'function'; function = @{ name = 'write_file'; arguments = '{"path":"turn-end.txt","content":"created"}' } }
+                $choice = @{ finish_reason = 'tool_calls'; message = @{ tool_calls = @($call) } }
+            }
+            else {
+                $choice = @{ finish_reason = 'stop'; message = @{ content = 'Done.' } }
+            }
+            @{ choices = @($choice); usage = @{ prompt_tokens = 10; completion_tokens = 3 } } |
+                ConvertTo-Json -Depth 10 -Compress | Set-Content -LiteralPath $OutFile -Encoding Ascii
+        }
+        function Write-Host {
+            param($Object)
+            $event = [string]$Object | ConvertFrom-Json
+            $probe.events += $event
+            if ($event.type -eq 'turn_end') {
+                $probe.ends += $event.status
+                $probe.fileExists = Test-Path -LiteralPath $probe.path
+                $probe.saved = Test-Path -LiteralPath $probe.session
+            }
+        }
+        $probe.session = Join-Path $envData.TestRoot 'locked.jsonl'
+        New-Item -ItemType Directory -Path ($probe.session + '.lock') | Out-Null
+        $failed = $false
+        try { & $entryPoint @launch -Session $probe.session }
+        catch {
+            if ($_.Exception.Message -notlike '*save is locked*') { throw }
+            $failed = $true
+        }
+        $write = $probe.events | Where-Object { $_.type -eq 'tool_execution_end' } | ForEach-Object { $_.result | ConvertFrom-Json }
+        Assert-True ($failed -and $write.status -eq 'written' -and (-not $probe.fileExists) -and (-not $probe.saved)) 'Session save failure did not roll back the completed write before reporting the error.'
+        Assert-True (($probe.ends -join ',') -eq 'error' -and $probe.events[-1].type -eq 'turn_end') "Unexpected outcomes for a locked session: $($probe.ends -join ',')"
+
+        $probe.session = Join-Path $envData.TestRoot 'saved.jsonl'
+        $probe.events = @()
+        $probe.ends = @()
+        & $entryPoint @launch -Session $probe.session
+        $last = $probe.events[-1]
+        Assert-True (($probe.ends -join ',') -eq 'completed' -and $last.type -eq 'turn_end' -and $probe.saved -and $probe.fileExists) 'JSONL reported success before the session and file were saved.'
+        Assert-True ($last.step -eq 1 -and $last.usage_input_tokens -eq 20 -and $last.usage_output_tokens -eq 6) 'JSONL lost final step or usage totals.'
+    }
+
+    # A nested completion is a run_agent result, even if the parent stops at its step limit.
+    & {
+        $mock = @{ posts = 0 }
+        function Invoke-WebRequest {
+            param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+            $mock.posts++
+            if ($mock.posts -eq 1) {
+                $call = @{ id = 'delegate'; type = 'function'; function = @{ name = 'run_agent'; arguments = '{"role":"recon","prompt":"Inspect."}' } }
+                $choice = @{ finish_reason = 'tool_calls'; message = @{ tool_calls = @($call) } }
+            }
+            else {
+                $choice = @{ finish_reason = 'stop'; message = @{ content = 'Child reply.' } }
+            }
+            @{ choices = @($choice) } | ConvertTo-Json -Depth 10 -Compress | Set-Content -LiteralPath $OutFile -Encoding Ascii
+        }
+        $events = @(& "$PSScriptRoot\..\shellossus.ps1" -Workspace $workspacePath -ConfigPath $script:AgentConfigPath -BaseUrl 'http://127.0.0.1/v1' -Model 'test-model' -Mode json -NoSession -Prompt 'Delegate.' -MaxSteps 1 6>&1 |
+            ForEach-Object { [string]$_ | ConvertFrom-Json })
+        $child = $events | Where-Object { $_.type -eq 'tool_execution_end' -and $_.id -eq 'delegate' } | ForEach-Object { $_.result | ConvertFrom-Json }
+        $ends = @($events | Where-Object { $_.type -eq 'turn_end' })
+        Assert-True ($child.status -eq 'completed' -and $child.output -eq 'Child reply.') 'JSONL lost the subagent result.'
+        Assert-True ($ends.Count -eq 1 -and $events[-1].type -eq 'turn_end' -and $ends[0].status -eq 'step_limit_reached' -and $ends[0].step -eq 1) "Unexpected outcomes after delegation: $($ends.status -join ',')"
     }
 
     & {

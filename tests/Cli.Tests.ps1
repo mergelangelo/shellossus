@@ -117,6 +117,7 @@ try {
             $parsedEv = $jLine | ConvertFrom-Json -ErrorAction Stop
             Assert-True ([bool]$parsedEv.type) "Non-JSON event line emitted in JSON mode: $jLine"
         }
+        Assert-True ($parsedEv.type -eq 'turn_end' -and $parsedEv.status -eq 'completed') 'A direct library turn did not emit its final JSONL event.'
     }
     finally {
         $script:OutputMode = 'text'

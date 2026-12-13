@@ -186,6 +186,8 @@ Combine `-Prompt` with `-Mode json` for scripts, CI pipelines, and editor integr
 
 In `json` mode, `stdout` emits strictly valid, ASCII-escaped JSONL objects (one per line) with all TUI prompts suppressed. Any tool call requiring interactive confirmation immediately returns `status = "cancelled"` unless permitted by `-Permission AutoEdit` or `-Permission Auto`.
 
+Wait for the top-level `turn_end` before acting on changes. A `tool_execution_end` event can describe a write that the agent later rolls back. The CLI reports `completed`, `loop_detected`, or `step_limit_reached` only after saving the session (unless `-NoSession`) and committing the turn. If saving fails, the CLI attempts rollback and emits a single `turn_end` with `status = "error"`. In-process subagents report their status in the `run_agent` tool result and do not emit a separate `turn_end`.
+
 | Event `type` | Emitted When | Key Payload Fields |
 | :--- | :--- | :--- |
 | `diagnostics` | Pre-turn diagnostics (`-Diagnostics`) or config key-storage warning | `check` / capability sync fields |
@@ -193,7 +195,7 @@ In `json` mode, `stdout` emits strictly valid, ASCII-escaped JSONL objects (one 
 | `message_end` | Model response validated and accepted | `role`, `content`, `tool_calls` |
 | `tool_execution_start` | Before a tool call executes | `id`, `name` |
 | `tool_execution_end` | After a tool call completes (or loop-guard triggers) | `id`, `name`, `result` (JSON string) |
-| `turn_end` | Turn finishes or aborts | `status` (`completed`, `error`, `loop_detected`, `step_limit_reached`), `step`, `usage_input_tokens`, `usage_output_tokens`, `error` / `rollback_error` / `recovery_manifest` |
+| `turn_end` | Once per top-level turn after commit or attempted rollback | `status` (`completed`, `error`, `loop_detected`, `step_limit_reached`), `step`, `tool` (for loops), `usage_input_tokens`, `usage_output_tokens`, `error` / `rollback_error` / `recovery_manifest` |
 | `doctor` | `shellossus -Doctor -Mode json` | `version`, `checks`, `not_tested`, `failures`, `warnings`, `exit_code` |
 | `version` | `shellossus -Version -Mode json` | `version` |
 | `help` | `shellossus -Help -Mode json` | `version`, `synopsis`, `usage`, `text` |

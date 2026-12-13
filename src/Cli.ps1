@@ -421,7 +421,7 @@ if (-not $LibraryOnly) {
                     $expandedPrompt = Expand-UserPrompt -Root $rootPath -Prompt $effectivePrompt -AttachmentSource $Prompt
                 }
                 $state.messages += @{ role = 'user'; content = $expandedPrompt }
-                Invoke-AgentTurn -State $state -Endpoint $endpoint -ModelId $Model -ApiKey $agentKey -Root $rootPath -Steps $MaxSteps
+                Invoke-AgentTurn -State $state -Endpoint $endpoint -ModelId $Model -ApiKey $agentKey -Root $rootPath -Steps $MaxSteps -Transaction $tx
                 Save-AgentSession -SessionFile $sessionFile -State $state -Workspace $rootPath -Model $Model
                 Complete-AgentTurnTransaction -Transaction $tx -DiscardUndoFrame
             }
@@ -451,6 +451,10 @@ if (-not $LibraryOnly) {
                     $null = Undo-AgentTurnTransaction -Transaction $tx -State $state -Reason 'pipeline_stopped'
                     $undoStack = @($tx.undo_box.undo_stack)
                 }
+            }
+            # Keep output errors outside the rollback handler once the changes are committed.
+            if ($tx.pending_turn_end) {
+                Write-AgentJsonEvent -EventType 'turn_end' -Payload $tx.pending_turn_end
             }
             return
         }
