@@ -259,6 +259,14 @@ function Get-AgentCapabilities {
         $name = [string]$spec.name
         if ($perm -eq 'ReadOnly' -and ($readOnlyBlocked -contains $name)) { continue }
         if (-not (Test-IsToolEnabled -Name $name)) { continue }
+        # Each call creates fresh specs. For small windows keep the tool descriptions,
+        # schema constraints and guidance on pagination and non-obvious arguments.
+        if ($script:ContextWindowTokens -gt 0 -and $script:ContextWindowTokens -le 8192) {
+            foreach ($key in $spec.properties.Keys) {
+                if ($key -in @('file_offset', 'start_line', 'start_char', 'context', 'parallel', 'pipeline', 'edits', 'todos', 'intent')) { continue }
+                $spec.properties[$key].Remove('description')
+            }
+        }
         $requiredNames = @()
         foreach ($reqName in @($spec.required)) {
             if ($reqName) { $requiredNames += [string]$reqName }

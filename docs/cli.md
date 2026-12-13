@@ -71,7 +71,7 @@ Shellossus also honors the standard `NO_COLOR` environment variable: any non-emp
 | `-MaxRepeatCalls <n>` | `3` | Loop-guard threshold (`1`..`50`) for identical tool calls without an intervening state change. For `N >= 2`, attempt `N` returns a warning (`N = 1` warns on the first repeat) and the next identical attempt stops the turn. |
 | `-ReasoningEffort <lvl>` | provider default | Pass `reasoning_effort` (`low`, `medium`, `high`) to reasoning-capable models. |
 | `-AuthHeader <name>` | `Authorization` | Override authentication header name (`Authorization` uses `Bearer <key>`; other headers like `api-key` send raw key). |
-| `-MaxTokens <n>` | provider default | Optional `max_tokens` generation cap (`1`..`1000000`). |
+| `-MaxTokens <n>` | provider default | Optional `max_tokens` cap (`1`..`1000000`). Chat requests reserve this many tokens for the reply before sending. With no cap, the estimate reserves one eighth of the window, up to 4096 tokens. |
 | `-Temperature <num>` | provider default | Optional sampling `temperature` (`0`..`2`, dot decimal). |
 
 ### Sessions, Context & Tool Filtering
@@ -85,7 +85,7 @@ Shellossus also honors the standard `NO_COLOR` environment variable: any non-emp
 | `-SessionDir <dir>` | `<ConfigDir>/sessions` | Directory where `.jsonl` session files are stored. |
 | `-NoSession` | off | Ephemeral mode: do not create or write session `.jsonl` files on disk. |
 | `-Export <path>` | `''` | Export the loaded session (or a `.jsonl` path) to standalone themed `.html` or `.jsonl` and exit. |
-| `-ContextWindow <spec>` | `128k` | Context window size in tokens (accepts integers or `k` suffix, e.g. `64k`). |
+| `-ContextWindow <spec>` | `128k` | Context window size in tokens (e.g. `64k`, minimum `4k`). At 8192 tokens or fewer, the agent shortens tool parameter descriptions while keeping the same tools and validation rules. |
 | `-CompactThreshold <spec>`| `96k` | Auto-compaction threshold in tokens or percentage (e.g. `80k` or `75%`). |
 | `-Tools <csv>` | all mode-allowed | Allowlist of tool names or wildcards (e.g. `read_file,grep_files`). |
 | `-ExcludeTools <csv>` | none | Denylist of tool names to remove from the session. |

@@ -569,6 +569,7 @@ try {
         $savedWindow = $script:ContextWindowTokens
         $savedThreshold = $script:CompactThresholdTokens
         $savedNoTools = $script:NoTools
+        $savedReplyCap = $script:MaxOutputTokens
         $mock = @{ chat = @(); compactions = 0; summary = 'Old task completed.'; serverWindow = 0 }
         function Invoke-WebRequest {
             param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
@@ -591,8 +592,34 @@ try {
         }
         $turnArgs = @{ Endpoint = 'https://example.invalid/v1/chat/completions'; ModelId = 'test-model'; ApiKey = 'fake'; Root = $workspacePath; Steps = 1 }
         try {
+            # Use a fresh project so the budget includes the real default prompt and tool schemas.
+            $smallRoot = Join-Path $envData.TestRoot 'small-window'
+            New-Item -ItemType Directory -Path $smallRoot | Out-Null
+            & "$PSScriptRoot\..\shellossus.ps1" -Workspace $smallRoot -ConfigPath (Join-Path $smallRoot '.env') -BaseUrl 'http://127.0.0.1/v1' -Model 'test-model' -Mode json -NoSession -Prompt 'Hi' -ContextWindow 4k -MaxTokens '' -Stream:$false
+            Assert-True ($mock.chat.Count -eq 1 -and $mock.chat[0].tools.Count -eq 15) 'The 4k default prompt did not fit with all tools.'
+            $writeSchema = ($mock.chat[0].tools.function | Where-Object { $_.name -eq 'write_file' }).parameters
+            Assert-True ($writeSchema.required -contains 'content' -and $writeSchema.properties.overwrite.type -eq 'boolean') 'Short tool descriptions changed the parameter schema.'
+            $mock.chat = @()
             $script:NoTools = $true
             $null = Set-AgentContextLimits -WindowSpec '4k' -CompactSpec '75%'
+            $script:MaxOutputTokens = 4000
+            $rejected = $false
+            try { Invoke-AgentTurn @turnArgs -State @{ messages = @(@{ role = 'user'; content = 'Hi' }) } }
+            catch {
+                if ($_.Exception.Message -notlike '*MaxTokens*4000*') { throw }
+                $rejected = $true
+            }
+            Assert-True ($rejected -and $mock.chat.Count -eq 0) 'A reply cap consuming the whole window reached the gateway.'
+            $script:MaxOutputTokens = 1800
+            $near = @{ messages = @(@{ role = 'user'; content = ('x' * 10000) }) }
+            $rejected = $false
+            try { Invoke-AgentTurn @turnArgs -State $near }
+            catch {
+                if ($_.Exception.Message -notlike '*1800 reserved*') { throw }
+                $rejected = $true
+            }
+            Assert-True ($rejected -and $mock.chat.Count -eq 0) 'Explicit MaxTokens was ignored during preflight.'
+            $script:MaxOutputTokens = 0
             $attachment = Join-Path $workspacePath 'context-budget.txt'
             Set-Content -LiteralPath $attachment -Value ('a' * 16000) -Encoding Ascii -NoNewline
             $expanded = Expand-UserPrompt -Root $workspacePath -Prompt 'Review @context-budget.txt'
@@ -635,6 +662,10 @@ try {
                 $rejected = $true
             }
             Assert-True ($rejected -and $mock.chat.Count -eq 0) 'Tool schemas or the reply reserve were left out of the budget.'
+            $script:MaxOutputTokens = 128
+            $shortReply = New-AgentTurnRequest -State $schemaState -ModelId 'test-model' -Tools @(Get-AgentTools)
+            Assert-True (($shortReply.body | ConvertFrom-Json).max_tokens -eq 128) 'A small explicit reply cap did not free input space.'
+            $script:MaxOutputTokens = 0
             $script:NoTools = $true
             Invoke-AgentTurn @turnArgs -State $schemaState
             Assert-True ($mock.chat.Count -eq 1) 'The same input did not fit with tools disabled.'
@@ -698,6 +729,7 @@ try {
             $script:ContextWindowTokens = $savedWindow
             $script:CompactThresholdTokens = $savedThreshold
             $script:NoTools = $savedNoTools
+            $script:MaxOutputTokens = $savedReplyCap
         }
     }
 

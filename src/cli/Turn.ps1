@@ -222,9 +222,16 @@ function New-AgentTurnRequest {
     $window = $script:ContextWindowTokens
     $reserve = [int]($window / 8)
     if ($reserve -gt 4096) { $reserve = 4096 }
+    if ($script:MaxOutputTokens -gt 0) {
+        $reserve = [int]$script:MaxOutputTokens
+        if ($reserve -ge $window) {
+            throw "MaxTokens ($reserve) leaves no room for input in the $window-token context window. Reduce MaxTokens or increase ContextWindow."
+        }
+    }
     $inputLimit = $window - $reserve
     $overBudget = $estimated -gt $inputLimit
     $advice = 'Shorten the prompt, attachments or tool output, reduce enabled tools, or use a larger context window if the model supports it.'
+    if ($script:MaxOutputTokens -gt 0) { $advice += ' You can also reduce MaxTokens.' }
     $needCompaction = $overBudget -or $RecoverOverflow
     if ($needCompaction -or $estimated -gt $script:CompactThresholdTokens) {
         $keepRecent = if ($needCompaction) { 1 } else { 4 }
