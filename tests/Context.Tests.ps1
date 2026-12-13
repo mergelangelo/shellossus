@@ -547,6 +547,18 @@ try {
     $distinctFileCount = @($expandedDistinct -split '<file', 0, 'SimpleMatch').Count - 1
     Assert-True ($distinctFileCount -eq 2) "Prompt @a.txt @b.txt yielded $distinctFileCount <file blocks."
 
+    Set-AgentUtf8Content -LiteralPath (Join-Path $workspacePath 'two words.txt') -Value 'quoted-test'
+    foreach ($quoted in @('@"two words.txt"', '"@two words.txt"', "@'two words.txt'", "'@two words.txt'")) {
+        $question = "Read $quoted, then @a.txt."
+        $result = Expand-UserPrompt -Root $workspacePath -Prompt $question
+        Assert-True ($result.StartsWith($question) -and $result.Contains('<file path="two words.txt">') -and $result.Contains('quoted-test') -and $result.Contains('<file path="a.txt">')) "Failed to expand $quoted followed by another file."
+    }
+    $explicitOnly = Expand-UserPrompt -Root $workspacePath -Prompt 'Template @"two words.txt" @b.txt' -AttachmentSource '/review "@two words.txt" @"./two words.txt" @".env"'
+    Assert-True ((@($explicitOnly -split '<file').Count -eq 2) -and $explicitOnly.Contains('quoted-test')) 'Quoted references bypassed deduplication, protected paths or the original prompt boundary.'
+    foreach ($literal in @('@"two words.txt', 'x@"two words.txt"', '"@two words.txt"suffix', 'Do not attach "words @a.txt here"', '@"../two words.txt"', '@"."')) {
+        Assert-True ((Expand-UserPrompt -Root $workspacePath -Prompt $literal) -ceq $literal) "Unexpected attachment from $literal"
+    }
+
     # 7. Expand-UserPrompt, Resolve-SkillCommand, and Resolve-AgentRoleCommand escape XML special characters in attributes.
     $xmlSpecialFileName = "a&b'c.txt"
     Set-AgentUtf8Content -LiteralPath (Join-Path $workspacePath $xmlSpecialFileName) -Value 'xml-attr-test'

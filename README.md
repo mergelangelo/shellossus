@@ -56,7 +56,7 @@ shellossus -Continue                                # Resume latest session for 
 shellossus -Permission AutoEdit                     # Auto-approve file edits; confirm shell commands
 shellossus -Stream                                  # Assemble responses over SSE for strict gateways
 shellossus -Prompt "Explain @src/tools/Files.ps1"   # Single-shot non-interactive execution
-shellossus -Mode json -NoSession -Prompt "Audit @." # Machine-readable JSONL event stream
+shellossus -Mode json -NoSession -Permission ReadOnly -Prompt "Audit @README.md" # JSONL event stream
 ```
 
 ---

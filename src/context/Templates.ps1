@@ -162,14 +162,19 @@ function Expand-UserPrompt {
     param([string]$Root, [string]$Prompt, [string]$AttachmentSource = $Prompt)
     $attachments = @()
     $seenPaths = @{}
-    foreach ($token in @($AttachmentSource -split '\s+')) {
-        if (($token.StartsWith('"@') -and $token.EndsWith('"')) -or
-            ($token.StartsWith("'@") -and $token.EndsWith("'"))) {
-            $token = $token.Substring(1, $token.Length - 2)
+    # Odd parts are whole quoted tokens or bare @paths at a word boundary.
+    # Consume ordinary quoted text too, so inner words cannot become attachments.
+    $parts = $AttachmentSource -split '(?<!\S)(@?"[^"\r\n]*"?\S*|@?''[^''\r\n]*''?\S*|@\S+)'
+    for ($i = 1; $i -lt $parts.Count; $i += 2) {
+        $token = $parts[$i].TrimEnd(',', '.', ';', ':', ')', ']', '?', '!')
+        if ($token -match '^@(["''])(.+)\1$' -or $token -match '^(["''])@(.+)\1$') {
+            $rel = $Matches[2]
         }
-        if ($token.StartsWith('@') -and $token.Length -gt 1) {
-            $rel = $token.Substring(1).TrimEnd(',', '.', ';', ':', ')', ']', '?', '!')
-            if (-not $rel) { continue }
+        elseif ($token -match '^@([^"''\s]\S*)$') {
+            $rel = $Matches[1]
+        }
+        else { continue }
+        if ($rel) {
             try {
                 $resolved = Resolve-AgentPath -Root $Root -RelativePath $rel
                 if ($seenPaths.ContainsKey($resolved)) { continue }

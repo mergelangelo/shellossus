@@ -138,6 +138,7 @@ Invoke with `/review @src/tools/Files.ps1`. See [`examples/prompts/review.md`](.
 
 ## 8. Inline Attachments (`@file`) & Shell Shortcuts (`!cmd` / `!!cmd`)
 
+- To attach a file with spaces, use `@"docs/quick start.md"` or `"@docs/quick start.md"`. Single quotes also work. For example, run `shellossus -Prompt 'Review @"docs/quick start.md"'`. Attachments accept individual files only. To inspect a directory, ask the agent to list or search it.
 - **`@path/to/file`:** Attaches up to 300 lines / 20,000 characters of a workspace file inside `<file path="...">`. Only `@file` tokens written in your original prompt (including slash-command arguments) trigger file reads; text inside template bodies, model outputs, or subagent prompts is never auto-expanded into file reads.
 - **`!cmd`:** Executes `cmd` in PowerShell from the workspace root, prints the output, and appends `[Shell command ...]` to the conversation so the model can see the result on your next message.
 - **`!!cmd`:** Executes `cmd` locally in your terminal without recording anything in conversation history.
