@@ -484,7 +484,7 @@ function Invoke-AgentTurn {
                 throw "Incomplete model response (finish_reason=$finishReason)."
             }
             $message = $choice.message
-            Assert-AgentToolCallBatch -Message $message -FinishReason $finishReason
+            $argumentsById = Assert-AgentToolCallBatch -Message $message -FinishReason $finishReason -PassThru
             if ($message.tool_calls) {
                 $turnToolCalls += $message.tool_calls.Count
                 if ($turnToolCalls -gt $script:AgentMaxTurnToolCalls) {
@@ -599,12 +599,9 @@ function Invoke-AgentTurn {
             }
             $output = $null
             if ($canonToolName -in @('read_file', 'write_file', 'edit_file', 'delete_file', 'move_file') -and ($canonToolName -eq 'read_file' -or $script:AgentPermission -ne 'ReadOnly') -and (Test-IsToolEnabled -Name $canonToolName) -and -not $script:NoContextFiles) {
-                $scopeArgs = $null
+                $scopeArgs = $argumentsById[$call.id]
                 $scopeTargets = @()
                 try {
-                    $rawScopeArgs = $call.function.arguments | ConvertFrom-Json -ErrorAction Stop
-                    $scopeArgs = Format-AgentToolArguments -Name $canonToolName -Arguments $rawScopeArgs
-                    Test-AgentToolArguments -Name $canonToolName -Arguments $scopeArgs
                     $rootResolved = Resolve-AgentPath -Root $Root -RelativePath '.'
                     if ($canonToolName -eq 'move_file') {
                         if ($scopeArgs.source -is [string] -and $scopeArgs.source) {

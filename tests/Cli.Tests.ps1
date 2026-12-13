@@ -1240,7 +1240,7 @@ try {
         Remove-Variable -Name bangNoSessQueue, bangNoSessAfterBangLeaf, bangNoSessAfterBangTreeCount, bangNoSessFinalState, bangNoSessHostLines -Scope Global -ErrorAction SilentlyContinue
     }
 
-    # Regression (Task 7): Scoped AGENTS.md pre-check normalizes file_path aliases, delegates invalid/outside-workspace tool calls
+    # Regression (Task 7): Scoped AGENTS.md pre-check normalizes file_path aliases, delegates outside-workspace tool calls
     # to Invoke-AgentTool (rendering TUI error cards without wrapping as 'Cannot verify scoped AGENTS.md instructions'),
     # and still reports genuine instruction-file errors with a TUI error card.
     $t7ScopedDir = Join-Path $workspacePath 'scoped-t7/sub'
@@ -1264,21 +1264,15 @@ try {
                 content = ''
                 tool_calls = @(
                     @{ id = 't7-out-r'; type = 'function'; function = @{ name = 'read_file'; arguments = '{"path":"../outside.txt"}' } },
-                    @{ id = 't7-out-w'; type = 'function'; function = @{ name = 'write_file'; arguments = '{"path":"../outside-w.txt","content":"x"}' } },
-                    @{ id = 't7-bad-json'; type = 'function'; function = @{ name = 'read_file'; arguments = '{bad' } },
-                    @{ id = 't7-missing-arg'; type = 'function'; function = @{ name = 'write_file'; arguments = '{"path":"scoped-t7/sub/no-content.txt"}' } }
+                    @{ id = 't7-out-w'; type = 'function'; function = @{ name = 'write_file'; arguments = '{"path":"../outside-w.txt","content":"x"}' } }
                 )
             } }) } | ConvertTo-Json -Depth 10 -Compress
         }
         elseif ($script:t7Step -eq 2) {
-            $resOutR = $payload.messages[-4].content | ConvertFrom-Json
-            $resOutW = $payload.messages[-3].content | ConvertFrom-Json
-            $resBadJ = $payload.messages[-2].content | ConvertFrom-Json
-            $resMiss = $payload.messages[-1].content | ConvertFrom-Json
+            $resOutR = $payload.messages[-2].content | ConvertFrom-Json
+            $resOutW = $payload.messages[-1].content | ConvertFrom-Json
             Assert-True ($resOutR.error -eq 'Path is outside the workspace.' -and (-not ([string]$resOutR.error).Contains('Cannot verify scoped AGENTS.md'))) "Expected standard outside-workspace error for read_file, got: $($resOutR.error)"
             Assert-True ($resOutW.error -eq 'Path is outside the workspace.' -and (-not ([string]$resOutW.error).Contains('Cannot verify scoped AGENTS.md'))) "Expected standard outside-workspace error for write_file, got: $($resOutW.error)"
-            Assert-True ([bool]$resBadJ.error -and (-not ([string]$resBadJ.error).Contains('Cannot verify scoped AGENTS.md'))) "Expected standard JSON parse error for read_file, got: $($resBadJ.error)"
-            Assert-True ($resMiss.error -like "*Missing required argument 'content'*" -and (-not ([string]$resMiss.error).Contains('Cannot verify scoped AGENTS.md'))) "Expected standard missing-parameter error for write_file, got: $($resMiss.error)"
             $r = @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{
                 content = ''
                 tool_calls = @(
@@ -3043,6 +3037,15 @@ $subRes = @(Invoke-ParallelSubagentProcesses -Root $WorkspacePath -Tasks @(@{ ro
         Remove-Item -LiteralPath $neverWriteFull -Force -ErrorAction SilentlyContinue
 
         $safetyStreams = @(
+            @{
+                Name = 'invalid_second_call_arguments'
+                Like = '*Call 2*path*must be a string*'
+                Body = (@(
+                    'data: {"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"write","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"sse-must-never-exist.txt\",\"content\":\"first\"}"}},{"index":1,"id":"read","type":"function","function":{"name":"read_file","arguments":"{\"path\":false}"}}]},"finish_reason":"tool_calls"}]}',
+                    '',
+                    'data: [DONE]'
+                ) -join "`n")
+            },
             @{
                 Name = 'missing_done'
                 Like = '*Incomplete SSE stream*'

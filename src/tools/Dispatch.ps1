@@ -17,19 +17,14 @@ function Invoke-AgentTool {
         if (-not (Test-IsToolEnabled -Name $name)) {
             throw "Tool '$name' is disabled by current tool configuration."
         }
-        Assert-AgentToolArgumentSize -RawArguments $Call.function.arguments
-        $arguments = $Call.function.arguments | ConvertFrom-Json -ErrorAction Stop
-        $arguments = Format-AgentToolArguments -Name $name -Arguments $arguments
-        if ($null -ne $arguments -and $arguments -isnot [string] -and $arguments -isnot [ValueType] -and $arguments -isnot [array]) {
-            $argProps = @(Get-ObjectPropertyNames -InputObject $arguments)
-            foreach ($tk in @('path', 'source', 'command', 'url', 'query', 'question', 'action', 'role')) {
-                if ($argProps -contains $tk -and $arguments.$tk -is [string] -and $arguments.$tk) {
-                    $cardTarget = [string]$arguments.$tk
-                    break
-                }
+        $arguments = ConvertFrom-AgentToolArguments -Name $name -RawArguments $Call.function.arguments
+        $argProps = @(Get-ObjectPropertyNames -InputObject $arguments)
+        foreach ($tk in @('path', 'source', 'command', 'url', 'query', 'question', 'action', 'role')) {
+            if ($argProps -contains $tk -and $arguments.$tk -is [string] -and $arguments.$tk) {
+                $cardTarget = [string]$arguments.$tk
+                break
             }
         }
-        Test-AgentToolArguments -Name $name -Arguments $arguments
         if ($name -eq 'memory') { return (Invoke-AgentMemory -Root $Root -Arguments $arguments) }
         if ($name -eq 'ask_user') { return (Invoke-AgentAskUser -Arguments $arguments) }
         if ($name -eq 'todo') { return (Invoke-AgentTodo -Arguments $arguments) }

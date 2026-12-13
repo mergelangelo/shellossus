@@ -427,6 +427,7 @@ try {
         $turnArgs = @{ Endpoint = 'https://example.invalid/v1/chat/completions'; ModelId = 'test-model'; ApiKey = 'fake'; Root = $workspacePath; Steps = 2 }
         try {
             $oversized = @($write) + @(1..64 | ForEach-Object { @{ id = "read-$_"; type = 'function'; function = $read.function } })
+            $invalidArgs = @{ id = 'bad-args'; type = 'function'; function = @{ name = 'read_file'; arguments = '{"path":false}' } }
             $cases = @(
                 @{ calls = @($write, $write); error = '*unique nonempty string ID*' },
                 @{ calls = @($write, @{ id = '  '; type = 'function'; function = $read.function }); error = '*unique nonempty string ID*' },
@@ -436,6 +437,14 @@ try {
                 @{ calls = @($write, @{ id = 'other'; type = 'custom'; function = $read.function }); error = "*type 'function'*" },
                 @{ calls = @($write, @{ id = 'other'; type = 'function'; function = @($read.function) }); error = '*needs a function object*' },
                 @{ calls = @($write, @{ id = 'other'; type = 'function'; function = @{ name = 'read_file'; arguments = @{ path = '.' } } }); error = '*string arguments*' },
+                @{ calls = @($write, $invalidArgs, $read); error = '*Call 2*path*must be a string*' },
+                @{ calls = @($write, @{ id = 'bad-json'; type = 'function'; function = @{ name = 'read_file'; arguments = '{bad' } }); error = '*Call 2*JSON*' },
+                @{ calls = @($write, @{ id = 'array'; type = 'function'; function = @{ name = 'read_file'; arguments = '[{"path":"file.txt"}]' } }); error = '*Call 2*JSON object*' },
+                @{ calls = @($write, @{ id = 'missing'; type = 'function'; function = @{ name = 'write_file'; arguments = '{"path":"other.txt"}' } }); error = '*Call 2*Missing required argument*content*' },
+                @{ calls = @($write, @{ id = 'bad-bool'; type = 'function'; function = @{ name = 'grep'; arguments = '{"path":".","pattern":"x","literal":"false"}' } }); error = '*Call 2*literal*must be a boolean*' },
+                @{ calls = @($write, @{ id = 'extra'; type = 'function'; function = @{ name = 'read_file'; arguments = '{"path":"other.txt","extra":0}' } }); error = '*Call 2*Unknown argument*extra*' },
+                @{ calls = @($write, @{ id = 'unknown'; type = 'function'; function = @{ name = 'no_such_tool'; arguments = '{}' } }); error = '*Call 2*Unknown tool*' },
+                @{ calls = @($write, @{ id = 'nested'; type = 'function'; function = @{ name = 'edit'; arguments = '{"path":"batch-write.txt","edits":[{"oldText":"written","newText":false}]}' } }); error = '*Call 2*string new_text*' },
                 @{ calls = $write; error = '*Expected an array*' },
                 @{ calls = $oversized; error = '*at most 64 calls*' },
                 @{ calls = @(); error = '*does not match finish_reason*' },
@@ -472,18 +481,27 @@ try {
                 Assert-True ($rejected -and $mock.posts -eq 0) 'An inconsistent tool result was sent to the API.'
             }
 
+            # Old sessions may contain calls that produced argument errors. Replay never executes them.
+            $legacy = ConvertFrom-AgentSessionLines -Lines @(
+                (@{ role = 'assistant'; tool_calls = @($invalidArgs) } | ConvertTo-Json -Depth 8 -Compress),
+                '{"role":"tool","tool_call_id":"bad-args","content":"argument error"}'
+            )
+            Assert-True ($legacy.messages[0].tool_calls[0].function.arguments -ceq $invalidArgs.function.arguments) 'Session replay rejected or rewrote historical tool arguments.'
+
+            # A valid batch may depend on earlier calls. Keep provider IDs and raw aliases intact.
             $mock.finish = 'tool_calls'
-            $invalidArgs = @{ id = 'bad-args'; type = 'function'; function = @{ name = 'read_file'; arguments = '{"path":false}' } }
-            $mock.message = @{ role = 'assistant'; tool_calls = @($write, $invalidArgs, $read) }
+            $alias = @{ id = 'alias'; type = 'function'; function = @{ name = 'read'; arguments = '{"filePath":"batch-write.txt"}' } }
+            $mock.message = @{ role = 'assistant'; tool_calls = @($write, $alias, $read) }
             $state = @{ messages = @(@{ role = 'user'; content = 'Run tools.' }) }
             Invoke-AgentTurn @turnArgs -State $state
             $toolResults = @($state.messages | Where-Object { $_.role -eq 'tool' })
             $writeResult = $toolResults[0].content | ConvertFrom-Json
-            $badResult = $toolResults[1].content | ConvertFrom-Json
+            $aliasResult = $toolResults[1].content | ConvertFrom-Json
             $readResult = $toolResults[2].content | ConvertFrom-Json
             Assert-True ($mock.posts -eq 2 -and (Test-ValidConversationBoundary -Messages $state.messages)) 'A valid batch did not produce a complete conversation.'
-            Assert-True ($toolResults.Count -eq 3 -and ($toolResults.tool_call_id -join ',') -ceq 'Call,bad-args,call') 'Tool results lost the order or exact IDs of the calls.'
-            Assert-True ($writeResult.status -eq 'written' -and $badResult.error -like '*path*must be a string*' -and $readResult.text -eq 'written') 'An argument schema error prevented a valid sibling call or lost its own error result.'
+            Assert-True ($toolResults.Count -eq 3 -and ($toolResults.tool_call_id -join ',') -ceq 'Call,alias,call') 'Tool results lost the order or exact IDs of the calls.'
+            Assert-True ($writeResult.status -eq 'written' -and $aliasResult.text -eq 'written' -and $readResult.text -eq 'written') 'A valid batch did not run in order with normalized aliases.'
+            Assert-True ($state.messages[1].tool_calls[1].function.arguments -ceq $alias.function.arguments) 'Validation rewrote the original tool arguments.'
         }
         finally {
             $script:CurrentTurnWrites = $savedWrites
@@ -1636,12 +1654,13 @@ try {
 
             $script:AgentMaxApiResponseBytes = $savedLimits.AgentMaxApiResponseBytes
             $script:AgentMaxTreeEntries = $savedLimits.AgentMaxTreeEntries
+            $script:AgentMaxToolArgumentBytes = $savedLimits.AgentMaxToolArgumentBytes
             $calls = @{ replies = 0; tools = 0 }
             function Invoke-AgentHttpRequest {
                 param($Uri, $ApiKey, $Body, $OutFile, $TimeoutSec, $StatusLabel)
                 $calls.replies++
                 $reply = @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{ tool_calls = @(foreach ($n in 1..2) {
-                    @{ id = "$($calls.replies)-$n"; type = 'function'; function = @{ name = 'read_file'; arguments = '{}' } }
+                    @{ id = "$($calls.replies)-$n"; type = 'function'; function = @{ name = 'read_file'; arguments = '{"path":"walk/a.txt"}' } }
                 }) } }) }
                 Set-AgentUtf8Content -LiteralPath $OutFile -Value ($reply | ConvertTo-Json -Depth 8 -Compress)
             }

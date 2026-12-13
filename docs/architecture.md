@@ -24,7 +24,7 @@ This design gives maintainers clean separation of concerns and fast unit testing
 - **[`src/tools/Common.ps1`](../src/tools/Common.ps1):** Scoped execution state snapshot/restore (`Get-AgentExecutionContext`, `Restore-AgentExecutionContext`), canonical tool aliases (`Resolve-ToolCanonicalName`), tool filter checks (`Test-IsToolEnabled`), `ConstrainedLanguage`-safe file digests, output truncation, and runtime inspection (`Get-AgentEnvironment`).
 - **[`src/tools/Schemas.ps1`](../src/tools/Schemas.ps1):** Single source of truth for OpenAI function schemas and parameter rules (`Get-AgentToolSpecifications`, `Get-AgentTools`, `Get-AgentCapabilities`).
 - **[`src/tools/Normalizers.ps1`](../src/tools/Normalizers.ps1):** Tolerant parameter alias/camelCase normalizers prior to validation (`Format-AgentToolArguments`).
-- **[`src/tools/Validation.ps1`](../src/tools/Validation.ps1):** Strict pre-execution schema, required-field, type, and custom constraint validation (`Test-AgentToolArguments`).
+- **[`src/tools/Validation.ps1`](../src/tools/Validation.ps1):** Checks the entire live tool batch before accepting an assistant message. `ConvertFrom-AgentToolArguments` parses, normalizes, and validates each call. Session replay checks the stored call structure without applying current argument schemas.
 - **[`src/tools/Ignore.ps1`](../src/tools/Ignore.ps1):** Hierarchical `.gitignore` / `.ignore` / `.fdignore` compiler, turn-scoped directory walk cache, and workspace traversal (`Invoke-WorkspaceWalk`).
 - **[`src/tools/Files.ps1`](../src/tools/Files.ps1):** Encoding/BOM round-trip detection, exact/CRLF/fuzzy line matching (`Find-EditMatch`), bottom-to-top batch edits, and staged transactional writes (`Invoke-AgentWrite`, `Invoke-AgentEdit`).
 - **[`src/tools/Search.ps1`](../src/tools/Search.ps1):** Read-only inspection tools: `Invoke-AgentListFiles`, `Invoke-AgentFindFiles`, `Invoke-AgentGrepFiles` (with literal prefiltering and regex timeouts), and line/character-paginated `Invoke-AgentReadFile`.
@@ -66,11 +66,11 @@ flowchart TD
     B --> C["Start Turn Transaction (snapshot messages, todos, permissions)"]
     C --> D["Preflight Context Budget & Auto-Compact if over threshold"]
     D --> E["Isolated HTTP Worker POST /chat/completions (JSON or verified SSE)"]
-    E --> F{"Valid finish_reason & tool batch?"}
+    E --> F{"Valid finish_reason, call limits and argument schemas for the entire batch?"}
     F -- "No (truncated / malformed / error)" --> R["Rollback Turn Transaction & Restore Backups"]
     F -- "No tool_calls" --> S["Save Atomic Session JSONL & Commit Undo Frame"]
     F -- "Has tool_calls" --> G["Loop-Guard + Scoped Nested AGENTS.md Check"]
-    G --> H["Normalize -> Validate Schema -> Dispatch Tool (Record File/Memory Backups)"]
+    G --> H["Check permissions and dispatch each tool in order (record file and memory backups)"]
     H --> D
 ```
 

@@ -21,8 +21,25 @@ function Assert-AgentToolArgumentSize {
     }
 }
 
+function ConvertFrom-AgentToolArguments {
+    param([string]$Name, [string]$RawArguments)
+    Assert-AgentToolArgumentSize -RawArguments $RawArguments
+    # ConvertFrom-Json can unwrap a one-element array into an object.
+    if (-not $RawArguments.TrimStart().StartsWith('{')) { throw 'Tool arguments must be a JSON object.' }
+    try {
+        $parsed = $RawArguments | ConvertFrom-Json -ErrorAction Stop
+    }
+    catch {
+        # Parser errors can include the raw argument data.
+        throw 'Invalid JSON in tool arguments.'
+    }
+    $normalized = Format-AgentToolArguments -Name $Name -Arguments $parsed
+    Test-AgentToolArguments -Name $Name -Arguments $normalized
+    return $normalized
+}
+
 function Assert-AgentToolCallBatch {
-    param($Message, [string]$FinishReason, [switch]$Replay)
+    param($Message, [string]$FinishReason, [switch]$Replay, [switch]$PassThru)
     if (-not (Test-IsJsonObject $Message) -or
         ($null -ne $Message.role -and ($Message.role -isnot [string] -or $Message.role -cne 'assistant')) -or
         ($null -ne $Message.content -and $Message.content -isnot [string]) -or
@@ -44,7 +61,8 @@ function Assert-AgentToolCallBatch {
         throw "Invalid tool_calls batch. A response may contain at most $limit calls."
     }
     if ($calls.Count -eq 0) { return }
-    if ($null -eq (Get-AgentToolCallIdSet -Calls $calls)) {
+    $byId = Get-AgentToolCallIdSet -Calls $calls
+    if ($null -eq $byId) {
         throw 'Invalid tool_calls batch. Each call needs a unique nonempty string ID.'
     }
     for ($i = 0; $i -lt $calls.Count; $i++) {
@@ -57,9 +75,20 @@ function Assert-AgentToolCallBatch {
             $call.function.arguments -isnot [string]) {
             throw "Invalid tool_calls batch. Call $($i + 1) needs a function object with a name and string arguments."
         }
-        if (-not $Replay) { Assert-AgentToolArgumentSize -RawArguments $call.function.arguments }
     }
-    # Argument JSON and tool schema errors are reported by the dispatcher for each call.
+    # Historical calls have results already and may predate the current schemas.
+    if ($Replay) { return }
+    for ($i = 0; $i -lt $calls.Count; $i++) {
+        $call = $calls[$i]
+        $name = Resolve-ToolCanonicalName -Name $call.function.name
+        try {
+            $byId[$call.id] = ConvertFrom-AgentToolArguments -Name $name -RawArguments $call.function.arguments
+        }
+        catch {
+            throw "Invalid tool_calls batch. Call $($i + 1): $($_.Exception.Message)"
+        }
+    }
+    if ($PassThru) { return $byId }
 }
 
 function Test-AgentEditFileArguments {

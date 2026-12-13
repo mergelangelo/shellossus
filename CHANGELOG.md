@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The standalone script now respects `-NoTools`, `-NoSkills`, `-NoPromptTemplates`, `-Diagnostics`, and `-ReasoningEffort` at startup.
 - Forked subagents now report only their own replies, steps, and file operations, even after automatic context compaction.
 - JSONL mode now emits one `turn_end` for the top-level prompt after commit or attempted rollback. A failed session save or a completed subagent can no longer signal premature success.
+- A model response with malformed tool arguments or a schema error is now rejected before any tool in the batch runs, for both JSON and SSE responses.
 
 ## [0.10.0] - 2026-11-28
 
