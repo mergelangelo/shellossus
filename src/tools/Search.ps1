@@ -84,11 +84,16 @@ function Invoke-AgentFindFiles {
         $maxFind = [int]$Arguments.limit
         if ($maxFind -lt 1 -or $maxFind -gt 1000) { throw 'limit must be between 1 and 1000.' }
     }
+    $fileOffset = [int]$Arguments.file_offset
+    if ($fileOffset -lt 0) { throw 'file_offset must be at least 0.' }
     $rawPat = $Arguments.pattern.Trim()
     $isPathPat = ($rawPat.Contains('/') -or $rawPat.Contains('\'))
     $candPats = @(Get-GlobCandidatePatterns -Pattern $rawPat)
-    $walk = @{ limit = $script:AgentMaxWalkEntries; visited = 0; truncated = $false }
+    $walk = @{ limit = $script:AgentMaxWalkEntries; visited = 0; truncated = $false; candidates = 0 }
     $found = @(Get-WorkspaceWalkEntries -Root $Root -SearchPath $Path -Budget $walk | ForEach-Object {
+        # Count eligible entries independently of the raw directory traversal budget.
+        $walk.candidates++
+        if ($walk.candidates -le $fileOffset) { return }
         $walkEntry = $_
         $child = $walkEntry.item
         $relPath = $walkEntry.rel_path
@@ -115,15 +120,32 @@ function Invoke-AgentFindFiles {
             }
         }
     } | Select-Object -First ($maxFind + 1))
-    $truncated = ($found.Count -gt $maxFind -or $walk.truncated)
+    $hasMore = $found.Count -gt $maxFind
+    $truncated = ($hasMore -or $walk.truncated)
+    # The lookahead match belongs on the next page, even after nonmatching entries.
+    $nextFileOffset = if ($hasMore) { $walk.candidates - 1 } else { $null }
+    $scanned = if ($walk.candidates -gt $fileOffset) { $walk.candidates - $fileOffset } else { 0 }
     $found = @($found | Select-Object -First $maxFind)
     $elapsedMs = [int](((Get-Date) - $ToolStart).TotalMilliseconds)
     $sumText = "$($found.Count) matches" + $(if ($truncated) { ' (truncated)' } else { '' })
     Write-ToolCallCard -Name 'find_files' -Target $Arguments.path -Detail "pattern=$rawPat" -Status 'ok' -Summary $sumText -ElapsedMs $elapsedMs
-    $notice = if ($walk.truncated) { '[Workspace traversal limit reached. Narrow the search path]' }
-    elseif ($truncated) { "[${maxFind} results limit reached. Refine pattern or increase limit]" }
+    $reason = if ($hasMore) { 'max_matches' } elseif ($walk.truncated) { 'max_entries' } else { $null }
+    $notice = if ($hasMore) { "[Continue with file_offset=$nextFileOffset using the same path and pattern]" }
+    elseif ($walk.truncated) { '[Workspace traversal limit reached. Narrow the search path]' }
     else { $null }
-    return (@{ matches = @($found); files = @($found); count = $found.Count; truncated = $truncated; entries_visited = $walk.visited; notice = $notice } | ConvertTo-Json -Depth 5 -Compress)
+    return (@{
+        matches = @($found)
+        files = @($found)
+        count = $found.Count
+        truncated = $truncated
+        truncation_reason = $reason
+        files_scanned = $scanned
+        total_files = $walk.candidates
+        total_files_exact = (-not $truncated)
+        entries_visited = $walk.visited
+        next_file_offset = $nextFileOffset
+        notice = $notice
+    } | ConvertTo-Json -Depth 5 -Compress)
 }
 
 function Test-ExactPathSetContains {

@@ -1679,7 +1679,19 @@ try {
             $walkItem = Get-Item -LiteralPath $walkRoot
             $script:AgentMaxWalkEntries = 10
             $find = Invoke-AgentFindFiles -Root $root -Path $walkRoot -Item $walkItem -Arguments @{ pattern = '*.txt'; limit = 1 } -ToolStart (Get-Date) | ConvertFrom-Json
+            Assert-True ($find.truncation_reason -eq 'max_matches' -and $find.next_file_offset -eq 1 -and $find.files_scanned -eq 2 -and $find.total_files -eq 2 -and -not $find.total_files_exact) 'Find did not return a cursor at the first omitted match.'
+            $findPage = Invoke-AgentFindFiles -Root $root -Path $walkRoot -Item $walkItem -Arguments @{ pattern = '*.txt'; limit = 2; file_offset = $find.next_file_offset } -ToolStart (Get-Date) | ConvertFrom-Json
+            Assert-True ($findPage.next_file_offset -eq 4 -and $findPage.files_scanned -eq 4 -and $findPage.truncated) 'Find offset did not account for a nonmatching directory.'
+            $findLast = Invoke-AgentFindFiles -Root $root -Path $walkRoot -Item $walkItem -Arguments @{ pattern = '*.txt'; limit = 1; file_offset = $findPage.next_file_offset } -ToolStart (Get-Date) | ConvertFrom-Json
+            $paths = @($find.matches + $findPage.matches + $findLast.matches | ForEach-Object { $_.relative_path -replace '\\', '/' })
+            Assert-True (($paths -join ',') -eq 'a.txt,b.txt,nested/a.txt,nested/b.txt') 'Find skipped or repeated matches across pages.'
+            Assert-True ($findLast.total_files_exact -and $findLast.total_files -eq 5 -and $findLast.files_scanned -eq 1 -and -not $findLast.truncated -and $null -eq $findLast.next_file_offset) 'Find returned an inaccurate final page.'
+            $emptyFind = Invoke-AgentFindFiles -Root $root -Path $walkRoot -Item $walkItem -Arguments @{ pattern = '*'; file_offset = 100 } -ToolStart (Get-Date) | ConvertFrom-Json
+            Assert-True ($emptyFind.count -eq 0 -and $emptyFind.files_scanned -eq 0 -and -not $emptyFind.truncated) 'Find beyond the end should return an empty page.'
+            Assert-LimitError { Invoke-AgentFindFiles -Root $root -Path $walkRoot -Item $walkItem -Arguments @{ pattern = '*'; file_offset = -1 } -ToolStart (Get-Date) } '*file_offset*'
             $script:AgentMaxWalkEntries = $limits.AgentMaxWalkEntries
+            $findCapped = Invoke-AgentFindFiles -Root $root -Path $walkRoot -Item $walkItem -Arguments @{ pattern = '*.txt' } -ToolStart (Get-Date) | ConvertFrom-Json
+            Assert-True ($findCapped.truncation_reason -eq 'max_entries' -and $findCapped.truncated -and -not $findCapped.total_files_exact -and $null -eq $findCapped.next_file_offset) 'Find returned an unusable cursor at the traversal cap.'
             $grep = Invoke-AgentGrepFiles -Root $root -Path $walkRoot -Item $walkItem -Arguments @{ pattern = '^needle$' } -ToolStart (Get-Date) | ConvertFrom-Json
             Assert-True ($find.count -eq 1 -and $find.entries_visited -eq 3 -and $find.truncated) 'Find visited the nested directory after reaching its result limit.'
             Assert-True ($grep.matches.Count -eq 2 -and $grep.truncation_reason -eq 'max_entries' -and -not $grep.total_files_exact -and $null -eq $grep.next_file_offset) 'Grep did not report the incomplete traversal.'

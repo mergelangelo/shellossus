@@ -35,6 +35,7 @@ function Get-AgentToolSpecifications {
                 path = @{ type = 'string'; description = 'Workspace-relative directory path; . means the root.' }
                 pattern = @{ type = 'string'; description = 'File name or relative path wildcard pattern, e.g. *.sql or src/*.ps1.' }
                 limit = @{ type = 'integer'; description = 'Optional maximum number of results (1..1000, default 200).' }
+                file_offset = @{ type = 'integer'; description = 'Resume at next_file_offset with the same path and pattern (default 0).' }
             }
         },
         @{

@@ -84,7 +84,7 @@ All 15 canonical tools defined in [`src/tools/Schemas.ps1`](../src/tools/Schemas
 | :--- | :--- | :--- |
 | `list_files` | List directory entries | Workspace; read-only |
 | `read_file` | Read text with 300-line / 20k-char & `start_char` pagination | Workspace + registered global `SKILL.md`; read-only |
-| `find_files` | Glob file search honoring `.gitignore` / `.ignore` / `.fdignore` | Workspace; read-only |
+| `find_files` | Glob search honoring `.gitignore` / `.ignore` / `.fdignore`. Pass `next_file_offset` as `file_offset` with the same path and pattern to resume. | Workspace; read-only |
 | `grep_files` | Regex/literal search with context & `file_offset` + `start_line` continuation | Workspace; read-only |
 | `write_file` | Create or overwrite a text file (staged, encoding-preserving) | Workspace; tracked by `/undo` |
 | `edit_file` | Exact, CRLF, or fuzzy replacement + bottom-to-top batch `edits[]` | Workspace; tracked by `/undo` |
@@ -97,6 +97,8 @@ All 15 canonical tools defined in [`src/tools/Schemas.ps1`](../src/tools/Schemas
 | `todo` | Update the structured session task checklist | Saved in session JSONL; restored by `/undo` |
 | `ask_user` | Ask multiple-choice questions or request explicit plan review | Interactive UI; outside `/undo` |
 | `memory` | `view`, `append`, `set`, or `clear` workspace/global `MEMORY.md` | Fixed memory paths; tool writes tracked by `/undo` |
+
+For `find_files`, offsets count eligible files and directories in traversal order. `files_scanned` includes the extra match used to detect a following page. `total_files` is a lower bound while `total_files_exact` is false. Use the returned cursor on an unchanged workspace.
 
 ---
 

@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- `find_files` now returns a continuation offset at the first omitted match and distinguishes result limits from workspace traversal limits.
 - Small context windows use shorter tool descriptions. Chat preflight reserves the configured `-MaxTokens` reply budget and rejects requests that leave no room for input.
 - The standalone script now respects `-NoTools`, `-NoSkills`, `-NoPromptTemplates`, `-Diagnostics`, and `-ReasoningEffort` at startup.
 - Forked subagents now report only their own replies, steps, and file operations, even after automatic context compaction.

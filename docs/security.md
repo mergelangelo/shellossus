@@ -107,7 +107,7 @@ Before running any tool from a model response, Shellossus checks the entire batc
 | Web fetch size | `2 MiB` | Download worker stopped and rejected |
 | Memory file (`MEMORY.md`) | `256 KiB` | Write rejected before staging |
 | Session storage (`.jsonl`) | `32 MiB`, `10,000` records, `5,000` tree nodes | Rejects oversized writes/imports; start a fresh session via `/new` |
-| Workspace traversal (`find_files`, `grep_files`) | `10,000` directory entries | Returns results with `truncated = true` metadata |
+| Workspace traversal (`find_files`, `grep_files`) | `10,000` directory entries | Follow `next_file_offset` while available. For `max_entries` with no cursor, narrow the search path. |
 | Regex content scan (`grep_files`) | `100` ms / match, `10`s total scan | Stops cleanly with explicit timeout truncation metadata |
 
 ---

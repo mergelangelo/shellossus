@@ -2019,6 +2019,8 @@ description: Optional 1-based first line to read (default 1).
 
 tool: find_files
 description: Find files or directories recursively by wildcard pattern (e.g. *.sql, src/*.ps1), respecting .gitignore/.ignore.
+property: file_offset
+description: Resume at next_file_offset with the same path and pattern (default 0).
 property: limit
 description: Optional maximum number of results (1..1000, default 200).
 property: path
