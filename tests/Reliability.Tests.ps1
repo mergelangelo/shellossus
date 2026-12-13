@@ -508,6 +508,54 @@ try {
         }
     }
 
+    # ISO timestamps are user text, including offsets and the original fractional precision.
+    & {
+        $savedWrites = $script:CurrentTurnWrites
+        $savedDateKind = $script:AgentJsonSupportsDateKind
+        $path = Join-Path $workspacePath 'exact-iso.txt'
+        $reply = Join-Path $workspacePath 'iso-reply.json'
+        $utc = '2026-11-28T15:00:00Z'
+        $offset = '2026-11-28T18:00:00.120+03:00'
+        try {
+            # Also exercise the compatibility path on hosts with -DateKind.
+            foreach ($useDateKind in @($savedDateKind, $false)) {
+                $script:AgentJsonSupportsDateKind = $useDateKind
+                $script:CurrentTurnWrites = @()
+                $write = @{ id = 'date-write'; type = 'function'; function = @{
+                    name = 'write_file'; arguments = '{"path":"exact-iso.txt","content":"2026-11-28T15:00:00Z"}'
+                } }
+                $edit = @{ id = 'date-edit'; type = 'function'; function = @{
+                    name = 'edit_file'; arguments = '{"path":"exact-iso.txt","edits":[{"old_text":"\u0032026-11-28T15:00:00Z","new_text":"2026-11-28T18:00:00.120+03:00"}]}'
+                } }
+                $checked = Assert-AgentToolCallBatch -Message @{ role = 'assistant'; tool_calls = @($write, $edit) } -FinishReason 'tool_calls' -PassThru
+                Assert-True ($checked['date-write'].content -is [string] -and $checked['date-write'].content -ceq $utc) 'Batch validation converted ISO text to a date.'
+                foreach ($call in @($write, $edit)) {
+                    $result = Invoke-AgentTool -Root $workspacePath -Call $call | ConvertFrom-Json
+                    $expected = if ($call.id -eq 'date-write') { $utc } else { $offset }
+                    Assert-True ($result.status -eq 'written' -and (Get-Content -LiteralPath $path -Raw) -ceq $expected) "Lost ISO text in $($call.id): $($result.error)"
+                }
+                Invoke-AgentUndo -State @{ messages = @() } -UndoEntry @{ messages = @(); writes = @($script:CurrentTurnWrites) }
+
+                $mixed = ConvertFrom-AgentJson -Json '{"2026-11-28T15:00:00Z":["!keep","\"quoted\"","","2026-11-28T15:00:00Z",false,42,null]}'
+                $values = $mixed.$utc
+                Assert-True ($values.Count -eq 7 -and $values[0] -ceq '!keep' -and $values[1] -ceq '"quoted"' -and $values[2] -ceq '' -and $values[3] -is [string] -and $values[3] -ceq $utc -and $values[4] -is [bool] -and $values[5] -eq 42 -and $null -eq $values[6]) 'JSON string preservation changed keys, escapes or scalar types.'
+                $line = '{"role":"assistant","content":"2026-11-28T18:00:00.120+03:00"}'
+                Set-AgentUtf8Content -LiteralPath $reply -Value ('{"choices":[{"message":' + $line + ',"finish_reason":"stop"}]}')
+                $jsonReply = Read-AgentApiResponse -Path $reply
+                $sse = ('data: {"choices":[{"index":0,"delta":' + $line + ',"finish_reason":"stop"}]}') + "`n`ndata: [DONE]`n"
+                $streamReply = ConvertFrom-AgentSseResponse -RawText $sse
+                $session = ConvertFrom-AgentSessionLines -Lines @('{"role":"user","content":"time?"}', $line)
+                foreach ($message in @($jsonReply.choices[0].message, $streamReply.choices[0].message, $session.messages[-1])) {
+                    Assert-True ($message.content -is [string] -and $message.content -ceq $offset) 'Transport or session replay rewrote ISO text.'
+                }
+            }
+        }
+        finally {
+            $script:AgentJsonSupportsDateKind = $savedDateKind
+            $script:CurrentTurnWrites = $savedWrites
+        }
+    }
+
     # Fixed worker modes launch via -File without -EncodedCommand and request data stays separate.
     $shellName = if ($PSVersionTable.PSEdition -eq 'Desktop') { 'powershell.exe' } elseif ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }
     $installedShell = Join-Path $PSHOME $shellName

@@ -27,7 +27,7 @@ function ConvertFrom-AgentToolArguments {
     # ConvertFrom-Json can unwrap a one-element array into an object.
     if (-not $RawArguments.TrimStart().StartsWith('{')) { throw 'Tool arguments must be a JSON object.' }
     try {
-        $parsed = $RawArguments | ConvertFrom-Json -ErrorAction Stop
+        $parsed = ConvertFrom-AgentJson -Json $RawArguments
     }
     catch {
         # Parser errors can include the raw argument data.

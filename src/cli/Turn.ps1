@@ -4,7 +4,7 @@ function ConvertTo-CanonicalToolArgs {
     param([string]$RawArguments)
     if (-not $RawArguments -or -not $RawArguments.Trim()) { return '{}' }
     try {
-        $parsed = $RawArguments | ConvertFrom-Json -ErrorAction Stop
+        $parsed = ConvertFrom-AgentJson -Json $RawArguments
         if ($null -eq $parsed -or $parsed -is [string] -or $parsed -is [ValueType] -or $parsed -is [array]) {
             return $RawArguments.Trim()
         }

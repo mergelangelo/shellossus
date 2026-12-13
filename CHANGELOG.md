@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- JSON and streaming replies, tool arguments and session replay preserve ISO 8601 text exactly, including its original time zone offset and fractional precision.
 - Staged edits and overwrites preserve Unix file permissions, including executable scripts and owner-only files.
 - Quoted `@file` attachments now support paths with spaces, including `@"two words.txt"` and `"@two words.txt"`.
 - `find_files` now returns a continuation offset at the first omitted match and distinguishes result limits from workspace traversal limits.

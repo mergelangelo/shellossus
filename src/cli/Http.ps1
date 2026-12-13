@@ -290,7 +290,7 @@ function ConvertFrom-AgentSseResponse {
         }
         $chunk = $null
         try {
-            $chunk = $payload | ConvertFrom-Json -ErrorAction Stop
+            $chunk = ConvertFrom-AgentJson -Json $payload
         }
         catch {
             throw 'Invalid JSON in SSE stream data payload.'
@@ -531,12 +531,12 @@ function Read-AgentApiResponse {
     }
     $trimmed = $probe.TrimStart()
     if ($trimmed.StartsWith('{') -or $trimmed.StartsWith('[')) {
-        return ($probe | ConvertFrom-Json -ErrorAction Stop)
+        return (ConvertFrom-AgentJson -Json $probe)
     }
     if ($script:StreamRequests -or ($trimmed -match '^(?:data:|event:|id:|retry:|:)')) {
         return (ConvertFrom-AgentSseResponse -RawText $probe)
     }
-    return ($probe | ConvertFrom-Json -ErrorAction Stop)
+    return (ConvertFrom-AgentJson -Json $probe)
 }
 
 function New-AgentLiveStreamState {
@@ -711,7 +711,7 @@ function Step-AgentLiveStreamFile {
         if (-not $trimmed -or $trimmed -ceq '[DONE]') { return }
         if (-not $trimmed.StartsWith('{')) { return }
         $ev = $null
-        try { $ev = $trimmed | ConvertFrom-Json -ErrorAction Stop } catch { return }
+        try { $ev = ConvertFrom-AgentJson -Json $trimmed } catch { return }
         if (-not (Test-IsJsonObject -Value $ev)) { return }
         if ($null -eq $ev.choices -or $ev.choices -isnot [array] -or $ev.choices.Count -eq 0) { return }
         $ch = $ev.choices[0]

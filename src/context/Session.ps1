@@ -365,7 +365,7 @@ function Get-AgentSessionMeta {
         $trimmed = $line.Trim()
         if (-not $trimmed) { continue }
         try {
-            $obj = $trimmed | ConvertFrom-Json -ErrorAction Stop
+            $obj = ConvertFrom-AgentJson -Json $trimmed
             if ($obj.type -eq 'session_meta') {
                 $resolvedName = if ($obj.name) { [string]$obj.name } elseif ($obj.session_name) { [string]$obj.session_name } else { '' }
                 return @{
@@ -393,8 +393,6 @@ function ConvertFrom-AgentSessionLines {
         throw "Session exceeds the $($script:AgentMaxSessionRecords)-record limit."
     }
     $candidate = @{ messages = @(); tree_entries = @(); todos = @(); leaf_id = ''; session_name = ''; parent_session = '' }
-    $jsonOptions = @{ ErrorAction = 'Stop' }
-    if ((Get-Command ConvertFrom-Json).Parameters.Keys -contains 'DateKind') { $jsonOptions.DateKind = 'String' }
     $ids = @{}
     $seenRecord = $false
     $unlinked = $false
@@ -405,21 +403,9 @@ function ConvertFrom-AgentSessionLines {
         if (-not $trimmed) { continue }
         try {
             if (-not $trimmed.StartsWith('{')) { throw 'Expected a JSON object.' }
-            $obj = $trimmed | ConvertFrom-Json @jsonOptions
+            $obj = ConvertFrom-AgentJson -Json $trimmed
         }
         catch { throw "Invalid session JSON object on line $lineNumber." }
-        if (-not $jsonOptions.DateKind) {
-            # Earlier parsers can coerce ISO strings into DateTime values.
-            foreach ($field in @('id', 'parent_id', 'leaf_id', 'first_kept_entry_id', 'tool_call_id', 'name', 'session_name', 'parent_session', 'model', 'content', 'reasoning_content')) {
-                if ($obj.$field -is [datetime]) { $obj.$field = $obj.$field.ToString('o') }
-            }
-            foreach ($todo in @($obj.todos)) {
-                if ($todo.content -is [datetime]) { $todo.content = $todo.content.ToString('o') }
-            }
-            foreach ($call in @($obj.tool_calls)) {
-                if ($call.id -is [datetime]) { $call.id = $call.id.ToString('o') }
-            }
-        }
         if ($null -ne $obj.type -and $obj.type -isnot [string]) { throw "Invalid session record type on line $lineNumber." }
         if ($obj.type -ceq 'session_meta') {
             if ($seenRecord) { throw 'Session metadata must occur once, before all messages.' }

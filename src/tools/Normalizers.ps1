@@ -21,7 +21,7 @@ function ConvertTo-NormalizedObjectArray {
     # Failures to parse a string leave the original value in place.
     if ($Value -is [string]) {
         try {
-            $parsed = $Value | ConvertFrom-Json -ErrorAction Stop
+            $parsed = ConvertFrom-AgentJson -Json $Value
             if ($parsed -is [array]) {
                 $Value = $parsed
             }
@@ -249,7 +249,7 @@ function Format-AskUserArguments {
     }
     if ($rawOptions -is [string]) {
         try {
-            $parsed = $rawOptions | ConvertFrom-Json -ErrorAction Stop
+            $parsed = ConvertFrom-AgentJson -Json $rawOptions
             if ($parsed -is [array]) {
                 $rawOptions = $parsed
             }
