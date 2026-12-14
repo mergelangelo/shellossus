@@ -1,6 +1,6 @@
 # Architecture & Build Pipeline
 
-`shellossus` uses a **dual-distribution architecture**: contributors work in 36 small, focused PowerShell modules under [`src/`](../src/), while [`build.ps1`](../build.ps1) compiles them into the standalone, pure 7-bit ASCII [`shellossus.ps1`](../shellossus.ps1) artifact in the repository root.
+`shellossus` uses a **dual-distribution architecture**: contributors work in 36 small, focused PowerShell modules under [`src/`](../src/), while [`build.ps1`](../build.ps1) compiles them into the standalone, pure 7-bit ASCII `shellossus.ps1` artifact in the repository root. The artifact is ignored by Git. CI builds it from source on each host. The release job builds the tagged source again and publishes the verified script with its SHA-256 checksum.
 
 This design gives maintainers clean separation of concerns and fast unit testing without sacrificing single-file deployment on locked-down Windows desktops, Citrix/VDI sessions, and jump hosts.
 
@@ -109,9 +109,9 @@ For `find_files`, offsets count eligible files and directories in traversal orde
 ## Build & Verification Pipeline
 
 1. **Edit modular sources** in [`src/`](../src/).
-2. **Bundle the artifact** via `.\build.ps1`, which validates 7-bit ASCII across `build.ps1`, `src/*.ps1`, and `tests/*.ps1`, ensures every `src/**/*.ps1` file is listed in `$modules`, normalizes line endings to LF, and writes [`shellossus.ps1`](../shellossus.ps1).
+2. **Bundle the artifact** via `.\build.ps1`, which validates 7-bit ASCII across `build.ps1`, `src/*.ps1`, and `tests/*.ps1`, ensures every `src/**/*.ps1` file is listed in `$modules`, normalizes line endings to LF, and writes `shellossus.ps1`.
 3. **Run the verification suite** via `.\tests\smoke.ps1`:
-   - Runs `.\build.ps1 -Check` to confirm `shellossus.ps1` is byte-for-byte in sync with `src/*.ps1`.
+   - Builds a missing script on fresh checkouts and runs `.\build.ps1 -Check` to confirm `shellossus.ps1` is byte-for-byte in sync with `src/*.ps1`.
    - Executes all modular suites (`Config.Tests.ps1`, `Theme.Tests.ps1`, `Tools.Tests.ps1`, `Context.Tests.ps1`, `Cli.Tests.ps1`, `Doctor.Tests.ps1`, `Reliability.Tests.ps1`) using shared helpers in [`tests/TestHelpers.ps1`](../tests/TestHelpers.ps1) and isolated temporary directories (all HTTP calls mocked).
    - Re-runs `Doctor.Tests.ps1 -ConstrainedLanguage` and `Reliability.Tests.ps1 -ConstrainedLanguage` inside fresh `ConstrainedLanguage` child processes.
    - Executes `ConstrainedLanguage.Tests.ps1`, including a cold-start child process that switches to `ConstrainedLanguage` on line 1 before dot-sourcing `shellossus.ps1`.

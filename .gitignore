@@ -7,3 +7,4 @@ secrets/
 .shellossus/output/
 .DS_Store
 tmp/
+/shellossus.ps1

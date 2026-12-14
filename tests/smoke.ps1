@@ -24,6 +24,10 @@ foreach ($targetFile in $asciiTargets) {
     }
 }
 
+# A source checkout has no artifact. Still reject a stale local bundle.
+if (-not (Test-Path -LiteralPath (Join-Path $repoRoot 'shellossus.ps1'))) {
+    & "$PSScriptRoot\..\build.ps1"
+}
 & "$PSScriptRoot\..\build.ps1" -Check
 
 $suiteOrder = @(

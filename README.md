@@ -3,14 +3,14 @@
 
 **No Python. No Node.js. No third-party modules.** `shellossus` runs on PowerShell itself — built into every Windows machine by default, and available on Linux and macOS via `pwsh`.
 
-Drop [`shellossus.ps1`](shellossus.ps1) onto any workstation, jump host, or Citrix/VDI session and connect to any OpenAI-compatible API (cloud providers, internal corporate gateways, or local `Ollama` / `vLLM` servers).
+Download `shellossus.ps1` from [GitHub Releases](https://github.com/mergelangelo/shellossus/releases/latest) and copy it onto any workstation, jump host, or Citrix/VDI session and connect to any OpenAI-compatible API (cloud providers, internal corporate gateways, or local `Ollama` / `vLLM` servers).
 
 ---
 
 ## Why `shellossus`?
 
 - **Runs Where Nothing Else Can:** Engineered natively for **Windows PowerShell 5.1**, PowerShell 7+, **`ConstrainedLanguage` mode**, AppLocker, and WDAC — with zero external binaries (`rg`, `fd`, `git`, `curl`) or PowerShell Gallery dependencies.
-- **Modular Engineering, Single-File Artifact:** Maintained across 36 focused modules in [`src/`](src/) for straightforward code review and bundled by [`build.ps1`](build.ps1) into one pure 7-bit ASCII script ([`shellossus.ps1`](shellossus.ps1)) that parses identically regardless of BOM or system codepage — easy to deploy anywhere, with reproducible build verification (`build.ps1 -Check`) and release `SHA256SUMS.txt` checksums.
+- **Modular Engineering, Single-File Artifact:** Maintained across 36 focused modules in [`src/`](src/) for straightforward code review and bundled by [`build.ps1`](build.ps1) into one pure 7-bit ASCII script (`shellossus.ps1`) that parses identically regardless of BOM or system codepage — easy to deploy anywhere, with reproducible build verification (`build.ps1 -Check`) and release `SHA256SUMS.txt` checksums.
 - **Transactional & Fail-Closed by Design:** Starts in `Ask` mode by default, stages every edit, preserves file encodings/BOMs, verifies backups by byte hash, supports conflict-aware multi-step `/undo`, and rejects truncated responses or incomplete SSE streams before modifying state.
 - **Full Agent Depth, Zero Vendor Lock-In:** Combines 15 built-in tools, subagents (`single`, `parallel[]`, `pipeline[]`), DAG session branching (`/tree`, `/fork`), structured `/compact`, layered Markdown customization (`SOUL.md`, `AGENTS.md`, `MEMORY.md`, `SKILL.md`), a 24-bit TrueColor TUI, and headless JSONL streaming over standard `/v1/chat/completions`.
 
@@ -20,7 +20,7 @@ Drop [`shellossus.ps1`](shellossus.ps1) onto any workstation, jump host, or Citr
 
 ### 1. Install Launcher & Configure
 
-Copy [`shellossus.ps1`](shellossus.ps1) (or clone the repository) into a permanent folder and register the launcher in your PowerShell `$PROFILE`:
+Save `shellossus.ps1` and `SHA256SUMS.txt` from the [latest release](https://github.com/mergelangelo/shellossus/releases/latest) in a permanent folder. [Verify the checksum](docs/security.md#integrity-verification--authenticode-signing-wdac--applocker) before installing. From a source checkout, run `.\build.ps1` first. Register the launcher in your PowerShell `$PROFILE` with the following command.
 
 ```powershell
 .\shellossus.ps1 -Install
@@ -111,7 +111,7 @@ See [`docs/security.md`](docs/security.md) for the complete boundary matrix, wor
 ├── AGENTS.md             # Repository rules for coding agents
 ├── CHANGELOG.md          # Release history
 ├── SECURITY.md           # Vulnerability reporting policy & security summary
-├── shellossus.ps1        # Standalone pure-ASCII artifact (built from src/*.ps1)
+├── shellossus.ps1        # Generated locally by build.ps1 (git-ignored)
 ├── build.ps1             # Bundler & ASCII/LF sync verifier (.\build.ps1 [-Check])
 ├── src/
 │   ├── Config.ps1        # SHELLOSSUS_* config I/O, ACL privacy, path & secret guards
@@ -134,7 +134,7 @@ See [`docs/security.md`](docs/security.md) for the complete boundary matrix, wor
 
 ## Development & Verification
 
-Edit modular files under [`src/`](src/), regenerate [`shellossus.ps1`](shellossus.ps1), and run the full verification suite:
+Edit modular files under [`src/`](src/), regenerate `shellossus.ps1`, and run the full verification suite:
 
 ```powershell
 .\build.ps1

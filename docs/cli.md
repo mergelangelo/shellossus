@@ -1,6 +1,6 @@
 # CLI, Configuration & Automation Reference
 
-This document covers every launch parameter, configuration variable, interactive REPL command, diagnostic check, and headless JSONL event supported by [`shellossus.ps1`](../shellossus.ps1).
+This document covers every launch parameter, configuration variable, interactive REPL command, diagnostic check, and headless JSONL event supported by [`shellossus.ps1`](https://github.com/mergelangelo/shellossus/releases/latest).
 
 ---
 

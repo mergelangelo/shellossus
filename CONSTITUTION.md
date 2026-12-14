@@ -25,7 +25,7 @@ All code paths must remain compatible with PowerShell **`ConstrainedLanguage`** 
 
 ### Section 1. Modular Source, Single-File Distribution
 1. All development takes place in modular source files under [`src/`](src/) (`Config.ps1`, `Theme.ps1`, `ui/*.ps1`, `tools/*.ps1`, `context/*.ps1`, `Doctor.ps1`, `cli/*.ps1`, `Cli.ps1`).
-2. The root [`shellossus.ps1`](shellossus.ps1) file is the standalone distribution artifact assembled by [`build.ps1`](build.ps1). It must never be edited by hand and must always stay in exact sync with `src/*.ps1` (`.\build.ps1 -Check`).
+2. The root `shellossus.ps1` file is the standalone distribution artifact assembled by [`build.ps1`](build.ps1). It is generated locally and in CI, excluded from version control, and distributed via GitHub Releases. It must never be edited by hand and must always stay in exact sync with `src/*.ps1` (`.\build.ps1 -Check`).
 
 ### Section 2. Pure ASCII Source Files
 All `.ps1` files (`src/*.ps1`, `shellossus.ps1`, `build.ps1`, `tests/*.ps1`) must contain only **7-bit ASCII** characters with normalized LF line endings. This guarantees identical parsing in Windows PowerShell 5.1 regardless of file BOM or system ANSI codepage.
@@ -131,7 +131,7 @@ Interactive and text modes, as well as standalone HTML exports (`/export`), rend
 ## Article VIII — Verification and Changes
 
 ### Section 1. Automated Verification (`smoke.ps1`)
-Every code change in `src/*.ps1` must be followed by running [`build.ps1`](build.ps1) to regenerate [`shellossus.ps1`](shellossus.ps1) and running [`tests/smoke.ps1`](tests/smoke.ps1) across all modular suites (`Config`, `Theme`, `Tools`, `Context`, `Cli`, `Doctor`, `Reliability`, and `ConstrainedLanguage`, including dedicated `ConstrainedLanguage` child-process runs).
+Every code change in `src/*.ps1` must be followed by running [`build.ps1`](build.ps1) to regenerate `shellossus.ps1` and running [`tests/smoke.ps1`](tests/smoke.ps1) across all modular suites (`Config`, `Theme`, `Tools`, `Context`, `Cli`, `Doctor`, `Reliability`, and `ConstrainedLanguage`, including dedicated `ConstrainedLanguage` child-process runs).
 
 ### Section 2. Maintaining Invariants
 Every new feature, refactor, or bugfix must uphold Articles I through VII, keep documentation synchronized with behavior, and include regression coverage in [`tests/`](tests/).
