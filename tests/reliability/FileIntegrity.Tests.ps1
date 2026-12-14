@@ -1,6 +1,56 @@
 param([switch]$ConstrainedLanguage)
 . "$PSScriptRoot\..\helpers\ReliabilitySetup.ps1"
 try {
+    & {
+        foreach ($dir in 'src','dst') {
+            $folder = Join-Path $workspacePath $dir
+            New-Item -ItemType Directory -Path $folder | Out-Null
+            Set-AgentUtf8Content -LiteralPath (Join-Path $folder 'AGENTS.md') -Value "rules for $dir"
+            Set-AgentUtf8Content -LiteralPath (Join-Path $folder 'read.txt') -Value $dir
+        }
+        $probe = @{ step = 0 }
+        function Invoke-WebRequest {
+            param($Uri,$Method,$Headers,$ContentType,$Body,$TimeoutSec,$ErrorAction,[switch]$UseBasicParsing,$OutFile)
+            $probe.step++
+            $calls = @(if ($probe.step -eq 1) {
+                foreach ($dir in 'src','dst') {
+                    $argsJson = @{ path = "$dir/read.txt" } | ConvertTo-Json -Compress
+                    @{ id = $dir; type = 'function'; function = @{ name = 'read_file'; arguments = $argsJson } }
+                }
+            }
+            else {
+                @{ id = 'move'; type = 'function'; function = @{ name = 'move_file'; arguments = '{"source":"src/read.txt","destination":"dst/moved.txt"}' } }
+            })
+            @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{ tool_calls = $calls } }) } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $OutFile -Encoding Ascii
+        }
+        $state = @{ workspace = $workspacePath; messages = @(@{ role = 'user'; content = 'Move.' }) }
+        $turn = @{ State = $state; Endpoint = 'https://example.invalid'; ModelId = 'test'; Root = $workspacePath; Steps = 1 }
+        Invoke-AgentTurn @turn 6>$null
+        Invoke-AgentTurn @turn 6>$null
+        $notice = ConvertFrom-AgentJson -Json $state.messages[-1].content
+        Assert-True ($notice.instructions -match '(?s)rules for src.*rules for dst' -and (Test-Path (Join-Path $workspacePath 'src/read.txt'))) 'Move skipped combined instructions'
+        Invoke-AgentTurn @turn 6>$null
+        Assert-True (Test-Path (Join-Path $workspacePath 'dst/moved.txt')) 'Move remained blocked after instructions'
+        Invoke-AgentUndo -State @{} -UndoEntry @{ writes = $script:CurrentTurnWrites; messages = @() }
+        $script:CurrentTurnWrites = @()
+    }
+
+    $a = "Instructions for files under src:`nKeep docs"
+    $b = "Instructions for files under dst:`nUpdate tests"
+    function New-TestNotice {
+        param([string]$Text)
+        return (@{ status = 'instructions_required'; instructions = $Text } | ConvertTo-Json -Compress)
+    }
+    $forward = "$a`n`n$b"
+    $both = New-TestNotice $forward
+    $single = @((New-TestNotice $a),(New-TestNotice $b))
+    Assert-True (-not (Test-ScopedInstructionsDelivered $forward $single -RequireCombined)) 'Move accepted separate notices'
+    Assert-True (-not (Test-ScopedInstructionsDelivered "$b`n`n$a" @($both) -RequireCombined)) 'Move accepted reverse notice'
+    Assert-True (Test-ScopedInstructionsDelivered $forward @($single + $both) -RequireCombined) 'Skipped fresh ordered notice'
+    $updated = New-TestNotice ($a + ' changed')
+    Assert-True (-not (Test-ScopedInstructionsDelivered $forward @($updated,$both) -RequireCombined)) 'Stale combined notice reused'
+    Assert-True (Test-ScopedInstructionsDelivered $a @($both)) 'Unchanged individual rule prompted twice'
+
     $path = Join-Path $workspacePath 'trailing-cr.txt'
     $sample = "first`r`nsecond`r`nthird"
     foreach ($old in "second`r","first`nsecond`r") {

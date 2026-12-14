@@ -36,7 +36,7 @@ function Set-AgentTurnOutcome {
 }
 
 function Test-ScopedInstructionsDelivered {
-    param([string]$Instructions, [string[]]$PriorToolContents)
+    param([string]$Instructions, [string[]]$PriorToolContents, [switch]$RequireCombined)
     # The active leaf's ancestors arrive newest first. Only the most recent
     # delivery for each directory matters, even if an old rule was reinstated.
     $pending = @($Instructions -split "`n`n(?=Instructions for files under )")
@@ -45,16 +45,19 @@ function Test-ScopedInstructionsDelivered {
         try { $notice = ConvertFrom-AgentJson -Json $content }
         catch { continue }
         if ($notice.status -ne 'instructions_required' -or $notice.instructions -isnot [string]) { continue }
+        # A move must see the source and destination rules together in order.
+        if ($Instructions.Equals($notice.instructions, [StringComparison]::Ordinal)) { return $true }
         foreach ($block in @($notice.instructions -split "`n`n(?=Instructions for files under )")) {
             $heading = ($block -split "`n", 2)[0]
             foreach ($wanted in $pending) {
-                if (($wanted -split "`n", 2)[0] -cne $heading) { continue }
+                $wantedHeading = ($wanted -split "`n", 2)[0]
+                if (-not $wantedHeading.Equals($heading, [StringComparison]::Ordinal)) { continue }
                 if (-not $wanted.Equals($block, [StringComparison]::Ordinal)) { return $false }
-                $pending = @($pending | Where-Object { $_ -cne $wanted })
+                $pending = @($pending | Where-Object { -not $_.Equals($wanted, [StringComparison]::Ordinal) })
                 break
             }
         }
-        if ($pending.Count -eq 0) { return $true }
+        if (-not $RequireCombined -and $pending.Count -eq 0) { return $true }
     }
     return $false
 }
@@ -370,7 +373,7 @@ function Invoke-AgentTurn {
                             $stInstr = Get-ScopedAgentInstructions -Root $Root -TargetPath $st -AllowRegisteredSkill:($canonToolName -eq 'read_file')
                             if ($stInstr) {
                                 foreach ($sec in @($stInstr -split "`n`n(?=Instructions for files under )")) {
-                                    if ($sec -and ($instrBlocks -notcontains $sec)) {
+                                    if ($sec -and -not ($instrBlocks | Where-Object { $_.Equals($sec, [StringComparison]::Ordinal) })) {
                                         $instrBlocks += $sec
                                     }
                                 }
@@ -379,7 +382,7 @@ function Invoke-AgentTurn {
                         $instructions = $instrBlocks -join "`n`n"
                         if ($instructions) {
                             $notice = (@{ status = 'instructions_required'; instructions = $instructions; message = 'Apply these scoped AGENTS.md instructions, then retry the file tool call.' } | ConvertTo-Json -Compress)
-                            if (-not (Test-ScopedInstructionsDelivered -Instructions $instructions -PriorToolContents $scopedTreeToolContents)) {
+                            if (-not (Test-ScopedInstructionsDelivered -Instructions $instructions -PriorToolContents $scopedTreeToolContents -RequireCombined:($canonToolName -eq 'move_file'))) {
                                 $output = $notice
                                 $toolCallCounts[$sig] = $prevCount
                             }

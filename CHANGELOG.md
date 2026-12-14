@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Source checkouts generate `shellossus.ps1` locally. The standalone script and its checksum are distributed through GitHub Releases.
 
 ### Fixed
+- Moves check the full ordered set of source and destination instructions before execution.
 - Edits ending at a CRLF boundary preserve the line break. New memory files use LF consistently even with multiline CRLF input.
 - Single-turn undo also protects a manually restored intermediate version of a file.
 - In-process subagents no longer inherit the parent session ID or session file.
