@@ -70,6 +70,7 @@ function Invoke-ReplNewSessionCommand {
     $script:ActiveSessionTodos = @()
     Reset-AgentSessionApprovals -State $State
     Clear-WorkspaceWalkCache
+    $State.journal_marks = @()
     Clear-AgentUndoBackups -UndoEntries $UndoStack
     $sessionFile = if ($NoSession) { '' } else { Join-Path $SessionDir ($newId + '.jsonl') }
     $script:ActiveSessionId = $newId
@@ -125,6 +126,7 @@ function Invoke-ReplTreeCommand {
         try {
             Switch-SessionBranch -State $State -TargetId $targetId | Out-Null
             Clear-WorkspaceWalkCache
+            $State.journal_marks = @()
             Clear-AgentUndoBackups -UndoEntries $UndoStack
             $UndoStack = @()
             Save-AgentSession -SessionFile $SessionFile -State $State -Workspace $RootPath -Model $Model
@@ -149,6 +151,7 @@ function Invoke-ReplForkCommand {
         $forkRes = Invoke-SessionFork -State $State -SessionDir $SessionDir -EntryId $entryId -NoSession:$NoSession
         $State = $forkRes.state
         $SessionFile = if ($NoSession) { '' } else { $forkRes.session_file }
+        $State.journal_marks = @()
         Clear-AgentUndoBackups -UndoEntries $UndoStack
         $UndoStack = @()
         Clear-WorkspaceWalkCache
@@ -195,6 +198,7 @@ function Invoke-ReplImportCommand {
         Invoke-SessionResume -SessionFile $impPath -State $State -CurrentWorkspace $RootPath | Out-Null
         $SessionFile = if ($NoSession) { '' } else { $impPath }
         if ($NoSession) { $script:ActiveSessionFile = '' }
+        $State.journal_marks = @()
         Clear-AgentUndoBackups -UndoEntries $UndoStack
         $UndoStack = @()
         $LastFailedQuestion = ''

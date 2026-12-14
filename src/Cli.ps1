@@ -293,6 +293,11 @@ if (-not $LibraryOnly) {
                 continue
             }
             if ($trimmedQ -match '^/(changes|usage|diff)\s') { Write-Host '  Usage: /changes, /usage or /diff [all]'; continue }
+            if ($trimmedQ -match '^/(checkpoint|restore)(?:\s|$)') {
+                $cp = Invoke-ReplCheckpointCommand -State $state -Command $trimmedQ -SessionFile $sessionFile -RootPath $rootPath -Model $Model -UndoStack $undoStack
+                $undoStack = @($cp.undo_stack); $undoBox.undo_stack = @($undoStack)
+                continue
+            }
             if ($trimmedQ -match '^/undo(?:\s+(.+))?$') {
                 $countArg = if ($Matches[1]) { $Matches[1].Trim() } else { '1' }
                 $undoRes = Invoke-ReplUndoCommand -Count $countArg -State $state -SessionFile $sessionFile -RootPath $rootPath -Model $Model -UndoStack $undoStack

@@ -348,6 +348,7 @@ function Invoke-AgentUndo {
             $script:ActiveSessionTodos = @(Copy-SessionHashtableArray -Items $UndoEntry.active_session_todos)
         }
     }
+    $State.journal_marks = @($UndoEntry.journal_marks)
     $State.messages = @($UndoEntry.messages)
     $State.last_prompt_tokens = 0
     $State.last_prompt_chars = 0

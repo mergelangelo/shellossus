@@ -112,6 +112,8 @@ function Format-TuiHelpCard {
         ($script:Gm.Aqua + '  /usage                       ' + $script:Gm.Fg + 'Show reported session token totals' + $script:Gm.Reset),
         ($script:Gm.Aqua + '  /changes                     ' + $script:Gm.Fg + 'List files changed in retained turns' + $script:Gm.Reset),
         ($script:Gm.Aqua + '  /diff [all]                  ' + $script:Gm.Fg + 'Preview last turn or all retained changes' + $script:Gm.Reset),
+        ($script:Gm.Aqua + '  /checkpoint [name|list]      ' + $script:Gm.Fg + 'Mark or list local turn boundaries' + $script:Gm.Reset),
+        ($script:Gm.Aqua + '  /restore [name]              ' + $script:Gm.Fg + 'Undo turns back to a checkpoint' + $script:Gm.Reset),
         ($script:Gm.Aqua + '  /undo [N] (/u)               ' + $script:Gm.Fg + 'Revert the last N turns (default 1)' + $script:Gm.Reset),
         ($script:Gm.Aqua + '  /retry                       ' + $script:Gm.Fg + 'Retry the last failed user request' + $script:Gm.Reset),
         ($script:Gm.Aqua + '  /continue [steps]            ' + $script:Gm.Fg + 'Continue after step limit or last reply' + $script:Gm.Reset),

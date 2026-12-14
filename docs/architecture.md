@@ -86,7 +86,7 @@ This design gives maintainers clean separation of concerns and fast unit testing
 - [`src/cli/Help.ps1`](../src/cli/Help.ps1) — Standalone CLI reference, startup banner and catalog cards.
 - [`src/cli/Settings.ps1`](../src/cli/Settings.ps1) — Interactive memory, permissions, diagnostics, reasoning, context, model and theme.
 - [`src/cli/Commands.ps1`](../src/cli/Commands.ps1) — Session creation, branching, import, export, clipboard, reload and save.
-- [`src/cli/Journal.ps1`](../src/cli/Journal.ps1) — Local file changes, verified diff previews and usage totals.
+- [`src/cli/Journal.ps1`](../src/cli/Journal.ps1) — Local file changes, verified diff previews, checkpoints and usage totals. A checkpoint travels with the next undo frame. Restoring that frame returns its markers to the active turn boundary.
 - [`src/cli/SessionCommands.ps1`](../src/cli/SessionCommands.ps1) — Undo, model switching, compaction, resume, continuation and operator commands.
 - [`src/cli/Startup.ps1`](../src/cli/Startup.ps1) — Worker and utility modes, setup wizard and configuration resolution.
 - [`src/Cli.ps1`](../src/Cli.ps1) — Workspace and session startup, one-shot prompts and interactive command loop.

@@ -7,6 +7,7 @@ function New-AgentTurnSnapshot {
     $messages = @(Copy-SessionHashtableArray -Items $State.messages)
     $treeEntries = @(Copy-SessionHashtableArray -Items $State.tree_entries)
     return @{
+        journal_marks = @($State.journal_marks)
         messages = $messages
         leaf_id = $leafId
         tree_entries = $treeEntries
@@ -44,6 +45,7 @@ function Restore-AgentTurnPermission {
 function New-AgentUndoFrame {
     param($Snapshot, [AllowEmptyCollection()][array]$Writes = @())
     $frame = @{
+        journal_marks = @($Snapshot.journal_marks)
         messages = @($Snapshot.messages)
         leaf_id = [string]$Snapshot.leaf_id
         tree_entries = @($Snapshot.tree_entries)
@@ -114,6 +116,7 @@ function Start-AgentTurnTransaction {
     Clear-WorkspaceWalkCache
     Ensure-SessionTree -State $State
     $snapshot = New-AgentTurnSnapshot -State $State
+    $State.journal_marks = @()
     $script:CurrentTurnWrites = @()
     if ($null -eq $UndoBox -or $UndoBox -isnot [hashtable]) {
         $UndoBox = @{ undo_stack = @($UndoStack) }

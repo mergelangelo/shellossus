@@ -19,7 +19,7 @@ function Test-UndoDropsLaterShellMessage {
 }
 
 function Invoke-ReplUndoCommand {
-    param($State, [string]$SessionFile = '', [string]$RootPath, [string]$Model = '', [AllowEmptyCollection()][array]$UndoStack = @(), [string]$Count = '1')
+    param($State, [string]$SessionFile = '', [string]$RootPath, [string]$Model = '', [AllowEmptyCollection()][array]$UndoStack = @(), [string]$Count = '1', [switch]$RequireLatest)
     if ($UndoStack.Count -eq 0) {
         Write-Host ($script:Gm.Grey1 + '  Nothing to undo.' + $script:Gm.Reset)
         return @{ state = $State; undo_stack = @() }
@@ -30,7 +30,7 @@ function Invoke-ReplUndoCommand {
     }
     $start = $UndoStack.Count - [int]$Count
     $lastUndo = $UndoStack[$start]
-    if ([int]$Count -gt 1) {
+    if ([int]$Count -gt 1 -or $RequireLatest) {
         # The earliest snapshot owns the conversation. Share write records with
         # their frames so partial I/O failures remain recoverable on retry.
         $lastUndo = @{} + $lastUndo
@@ -158,6 +158,7 @@ function Invoke-ReplSessionsCommand {
             Invoke-SessionResume -SessionFile $chosen -State $State -CurrentWorkspace $RootPath | Out-Null
             $SessionFile = if ($NoSession) { '' } else { $chosen }
             if ($NoSession) { $script:ActiveSessionFile = '' }
+            $State.journal_marks = @()
             Clear-AgentUndoBackups -UndoEntries $UndoStack
             $UndoStack = @()
             $LastFailedQuestion = ''
