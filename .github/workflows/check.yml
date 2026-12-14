@@ -11,6 +11,7 @@ jobs:
           $logFile = "$env:TEMP\smoke_transcript.log"
           try {
             Start-Transcript -Path $logFile -Force
+            .\build.ps1
             .\tests\smoke.ps1
             Stop-Transcript
           } catch {
@@ -38,6 +39,7 @@ jobs:
           $logFile = Join-Path $tempDir 'smoke_transcript.log'
           try {
             Start-Transcript -Path $logFile -Force
+            ./build.ps1
             ./tests/smoke.ps1
             Stop-Transcript
           } catch {
