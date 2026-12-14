@@ -18,6 +18,16 @@ function Find-EditMatch {
         if ($Content.IndexOf($OldText, $idx + 1, [StringComparison]::Ordinal) -ge 0) {
             throw 'old_text occurs more than once. Provide more context.'
         }
+        # A leading LF can match inside CRLF. Consume the pair before inserting
+        # normalized replacement text, otherwise the orphan CR is left behind.
+        if ($idx -gt 0 -and $OldText.StartsWith("`n") -and $Content[$idx - 1] -eq "`r") {
+            $idx--
+            $OldText = "`r" + $OldText
+        }
+        $end = $idx + $OldText.Length
+        if ($end -lt $Content.Length -and $OldText.EndsWith("`r") -and $Content[$end] -eq "`n") {
+            $OldText += "`n"
+        }
         return @{ index = $idx; length = $OldText.Length; matched_text = $OldText }
     }
     if ($Content.Contains("`r`n")) {

@@ -19,6 +19,28 @@ $script:AgentPermission = 'AutoEdit'
 $testBackups = @()
 $testProcesses = @()
 try {
+    # Leading LF in model text must not match only the LF half of a CRLF.
+    & {
+        $path = Join-Path $workspacePath 'leading-lf.txt'
+        foreach ($nl in @("`r`n", "`n")) {
+            foreach ($replacement in @("`nupdated", '')) {
+                Set-AgentUtf8Content -LiteralPath $path -Value "first$($nl)second$($nl)third$nl"
+                $hash = Get-AgentFileContentDigest -LiteralPath $path
+                $edits = @(@{ old_text = "`nsecond"; new_text = $replacement }, @{ old_text = 'third'; new_text = 'last' })
+                $result = Invoke-AgentEditFile -Root $workspacePath -Arguments @{ path = 'leading-lf.txt'; edits = $edits } | ConvertFrom-Json
+                $expected = if ($replacement) { "first$($nl)updated$($nl)last$nl" } else { "first$($nl)last$nl" }
+                Assert-True ($result.status -eq 'written' -and (Get-Content -LiteralPath $path -Raw) -ceq $expected) 'Unexpected CR after leading LF edit'
+                Invoke-AgentUndo -State @{} -UndoEntry @{ writes = $script:CurrentTurnWrites; messages = @() }
+                $script:CurrentTurnWrites = @()
+                Assert-True ((Get-AgentFileContentDigest -LiteralPath $path) -ceq $hash) 'Undo changed original line endings'
+            }
+        }
+        $ambiguous = $false
+        try { $null = Find-EditMatch -Content "a`r`nb`r`nb" -OldText "`nb" }
+        catch { $ambiguous = $_.Exception.Message -like '*more than once*' }
+        Assert-True $ambiguous 'Ambiguous line break edit accepted'
+    }
+
     # MoveFailureAfterDestinationReplace: a failed remove must not commit an overwrite.
     & {
         $moveRoot = Join-Path $workspacePath 'failed-move'
