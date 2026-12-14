@@ -289,9 +289,9 @@ try {
             $script:ActiveSessionTodos = @($cl6TodoRef)
 
             $cl6Ctx = Get-AgentExecutionContext
-            Assert-True ($cl6Ctx -is [hashtable] -and $cl6Ctx.permission_revision -eq 5 -and $cl6Ctx.active_session_todos.Count -eq 1) 'ConstrainedLanguage Get-AgentExecutionContext failed.'
+            Assert-True ($cl6Ctx -is [hashtable] -and $cl6Ctx.permission_revision -eq 5 -and $cl6Ctx.session.todos.Count -eq 1) 'ConstrainedLanguage Get-AgentExecutionContext failed.'
             $cl6TodoRef.status = 'completed'
-            Assert-True ($cl6Ctx.active_session_todos[0].status -ceq 'pending') 'ConstrainedLanguage Get-AgentExecutionContext did not deep-copy todos.'
+            Assert-True ($cl6Ctx.session.todos[0].status -ceq 'pending') 'ConstrainedLanguage Get-AgentExecutionContext did not deep-copy todos.'
             Restore-AgentExecutionContext -Context $cl6Ctx
             Assert-True ($script:ActiveSessionTodos[0].status -ceq 'pending') 'ConstrainedLanguage Restore-AgentExecutionContext did not restore deep-copied todos.'
 

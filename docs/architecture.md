@@ -24,7 +24,7 @@ This design gives maintainers clean separation of concerns and fast unit testing
 ### 3. Tool Runtime & Built-in Tools (`src/tools/`)
 - [`src/tools/Common.ps1`](../src/tools/Common.ps1) — Runtime defaults and JSON parsing with lossless timestamp strings.
 - [`src/tools/ApiSettings.ps1`](../src/tools/ApiSettings.ps1) — Request limits, streaming, model settings, API headers and redaction.
-- [`src/tools/ExecutionContext.ps1`](../src/tools/ExecutionContext.ps1) — Turn write tracking and subagent execution state.
+- [`src/tools/ExecutionContext.ps1`](../src/tools/ExecutionContext.ps1) — Turn write tracking and subagent execution state. An in-process child gets an ephemeral session with a distinct ID, blank session file and independent task board. The parent session is restored on exit, including exceptions.
 - [`src/tools/ToolRegistry.ps1`](../src/tools/ToolRegistry.ps1) — Tool aliases and enabled-tool filters.
 - [`src/tools/FileDigest.ps1`](../src/tools/FileDigest.ps1) — UTF-8 byte counts and file digests, including the CLM fallback.
 - [`src/tools/Truncation.ps1`](../src/tools/Truncation.ps1) — Output size labels, line clipping and head/tail truncation.

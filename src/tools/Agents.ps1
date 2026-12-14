@@ -55,6 +55,7 @@ function Get-SubagentToolNames {
 function Enter-SubagentExecutionScope {
     param(
         [hashtable]$ParentContext = $null,
+        [hashtable]$ChildSession = $null,
         $Role,
         [switch]$ForceReadOnly
     )
@@ -73,7 +74,10 @@ function Enter-SubagentExecutionScope {
     $script:AgentPermission = $effPerm
     $script:EnabledTools = $childTools
     $script:NoTools = ([bool]$ParentContext.no_tools -or $childTools.Count -eq 0)
-    $script:ActiveSessionTodos = @()
+    if ($null -eq $ChildSession) {
+        $ChildSession = @{ workspace = $ParentContext.session.workspace; model = $ParentContext.session.model; endpoint = $ParentContext.session.endpoint; todos = @() }
+    }
+    Set-ActiveAgentSession -Session $ChildSession
     return @{
         parent_context = $ParentContext
         effective_permission = $effPerm
@@ -99,7 +103,7 @@ function Exit-SubagentExecutionScope {
     Clear-WorkspaceWalkCache
     if ($null -eq $ParentContext) { return }
     Restore-AgentExecutionContext -Context $ParentContext -PreserveSessionPermissionUpgrade -AllowPermissionUpgrade $AllowPermissionUpgrade
-    $parentState = $ParentContext.active_state
+    $parentState = $ParentContext.session.state
     if ($null -ne $parentState -and $parentState.messages -and $parentState.messages.Count -gt 0) {
         Sync-AgentMemoryContext -State $parentState -Root $Root -ConfigDir $ConfigDir | Out-Null
     }
@@ -118,13 +122,31 @@ function Invoke-SubagentInProcess {
     $configDir = if ($script:AgentConfigPath) { Split-Path $script:AgentConfigPath -Parent } else { '' }
     $roleObj = Resolve-AgentRole -Name $RoleName -Root $Root -ConfigDir $configDir
     $parentCtx = Get-AgentExecutionContext
-    $effEndpoint = if ($parentCtx.active_endpoint) { $parentCtx.active_endpoint } else { 'https://example.invalid/v1/chat/completions' }
-    $effModel = if ($roleObj.model) { [string]$roleObj.model } elseif ($parentCtx.active_model_id) { $parentCtx.active_model_id } else { 'test-model' }
+    $effEndpoint = if ($parentCtx.session.endpoint) { $parentCtx.session.endpoint } else { 'https://example.invalid/v1/chat/completions' }
+    $effModel = if ($roleObj.model) { [string]$roleObj.model } elseif ($parentCtx.session.model) { $parentCtx.session.model } else { 'test-model' }
     $effKey = if ($ApiKey) { $ApiKey } else { 'subagent-key' }
-    $allowPermUpgrade = (-not $ForceReadOnly -and $parentCtx.agent_permission -ne 'ReadOnly' -and $roleObj.permission -ne 'ReadOnly')
-    $savedState = $parentCtx.active_state
+    $childState = @{
+        session_id = 'sub-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + (Get-Random -Minimum 1000 -Maximum 9999)
+        workspace = $Root
+        model = $effModel
+        messages = @()
+        tree_entries = @()
+        usage_input_tokens = 0
+        usage_output_tokens = 0
+    }
+    $childSession = @{
+        id = $childState.session_id
+        file = ''
+        state = $childState
+        workspace = $Root
+        model = $effModel
+        endpoint = $effEndpoint
+        todos = @()
+    }
+    $scope = $null
+    $savedState = $parentCtx.session.state
     try {
-        $scope = Enter-SubagentExecutionScope -ParentContext $parentCtx -Role $roleObj -ForceReadOnly:$ForceReadOnly
+        $scope = Enter-SubagentExecutionScope -ParentContext $parentCtx -ChildSession $childSession -Role $roleObj -ForceReadOnly:$ForceReadOnly
         $effPerm = $scope.effective_permission
         $baseSys = Build-SystemPrompt -Root $Root -ConfigDir $configDir
         $subSys = $baseSys + "`n`n[Subagent Role: $($roleObj.name)]`n" + $roleObj.system_prompt
@@ -136,15 +158,7 @@ function Invoke-SubagentInProcess {
         })
         # Tool arguments and prior step output are task text, never attachment requests.
         $initMsgs += @{ role = 'user'; content = $TaskPrompt }
-        $childState = @{
-            session_id = 'sub-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + (Get-Random -Minimum 1000 -Maximum 9999)
-            workspace = $Root
-            model = $effModel
-            messages = $initMsgs
-            tree_entries = @()
-            usage_input_tokens = 0
-            usage_output_tokens = 0
-        }
+        $childState.messages = $initMsgs
         Sync-AgentCapabilities -State $childState -Root $Root | Out-Null
         # Compaction rewrites messages, but the tree retains every step in append order.
         Ensure-SessionTree -State $childState
@@ -189,7 +203,8 @@ function Invoke-SubagentInProcess {
         }
     }
     finally {
-        Exit-SubagentExecutionScope -ParentContext $parentCtx -AllowPermissionUpgrade $allowPermUpgrade -Root $Root -ConfigDir $configDir
+        if ($scope) { Exit-SubagentExecutionScope -Scope $scope -Root $Root -ConfigDir $configDir }
+        else { Restore-AgentExecutionContext -Context $parentCtx }
     }
 }
 

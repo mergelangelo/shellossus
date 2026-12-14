@@ -130,13 +130,14 @@ try {
 
             $ctx = Get-AgentExecutionContext
             Assert-True ($ctx -is [hashtable]) 'Get-AgentExecutionContext must return a plain hashtable.'
-            $expectedKeys = 'active_endpoint,active_model_id,active_session_todos,active_state,active_workspace,agent_permission,auto_approve_commands,auto_approve_web,enabled_tools,excluded_tools,no_tools,permission_revision,subagent_depth,writes_count'
+            $expectedKeys = 'agent_permission,auto_approve_commands,auto_approve_web,enabled_tools,excluded_tools,no_tools,permission_revision,session,subagent_depth,writes_count'
             Assert-True ((@($ctx.Keys | Sort-Object) -join ',') -ceq $expectedKeys) "Unexpected Get-AgentExecutionContext keys: $(@($ctx.Keys | Sort-Object) -join ',')"
+            Assert-True ((@($ctx.session.Keys | Sort-Object) -join ',') -ceq 'endpoint,file,id,model,state,todos,workspace') 'Unexpected session context fields'
             Assert-True ($ctx.writes_count -eq 1) "Expected writes_count=1, got $($ctx.writes_count)."
 
             # Mutate live state including in-place hashtable element and array elements, plus append a write journal entry.
             $script:ActiveSessionTodos[0].status = 'completed'
-            Assert-True ($ctx.active_session_todos[0].status -ceq 'pending') 'Get-AgentExecutionContext did not deep-copy active_session_todos.'
+            Assert-True ($ctx.session.todos[0].status -ceq 'pending') 'Get-AgentExecutionContext did not deep-copy active_session_todos.'
             $script:AgentPermission = 'AutoEdit'
             $script:PermissionRevision = 9
             $script:AutoApproveCommands = $true
@@ -159,9 +160,9 @@ try {
             Assert-True ($script:ActiveSessionTodos.Count -eq 1 -and $script:ActiveSessionTodos[0].status -ceq 'pending') 'Restore-AgentExecutionContext did not restore deep-copied todos.'
             Assert-True (@($script:CurrentTurnWrites).Count -eq 2) 'Restore-AgentExecutionContext must preserve accumulated CurrentTurnWrites.'
 
-            # Mutating restored $script:ActiveSessionTodos must not mutate $ctx.active_session_todos.
+            # Mutating restored $script:ActiveSessionTodos must not mutate $ctx.session.todos.
             $script:ActiveSessionTodos[0].status = 'in_progress'
-            Assert-True ($ctx.active_session_todos[0].status -ceq 'pending') 'Restore-AgentExecutionContext aliased $ctx.active_session_todos.'
+            Assert-True ($ctx.session.todos[0].status -ceq 'pending') 'Restore-AgentExecutionContext aliased $ctx.session.todos.'
 
             # PreserveSessionPermissionUpgrade with AllowPermissionUpgrade=$false still restores parent permissions.
             $script:AgentPermission = 'AutoEdit'

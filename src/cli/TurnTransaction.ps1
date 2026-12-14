@@ -11,7 +11,7 @@ function New-AgentTurnSnapshot {
         leaf_id = $leafId
         tree_entries = $treeEntries
         todos = @(Copy-SessionHashtableArray -Items $State.todos)
-        active_session_todos = @($execCtx.active_session_todos)
+        active_session_todos = @($execCtx.session.todos)
         agent_permission = $execCtx.agent_permission
         permission_revision = $execCtx.permission_revision
         auto_approve_commands = $execCtx.auto_approve_commands

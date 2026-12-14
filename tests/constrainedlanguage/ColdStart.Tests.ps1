@@ -79,7 +79,7 @@ try {
         '$coldTodo.status = ''completed''',
         '$script:ActiveEndpoint = ''https://leaked.example.invalid/v1/chat/completions''',
         'Restore-AgentExecutionContext -Context $coldCtx',
-        'if ($script:ActiveSessionTodos[0].status -cne ''pending'' -or $script:ActiveEndpoint -cne $coldCtx.active_endpoint) { throw ''Cold CLM execution context roundtrip failed.'' }',
+        'if ($script:ActiveSessionTodos[0].status -cne ''pending'' -or $script:ActiveEndpoint -cne $coldCtx.session.endpoint) { throw ''Cold CLM execution context roundtrip failed.'' }',
         '$null = Set-AgentStreamSetting -StreamSpec ''true''',
         'if (-not $script:StreamRequests) { throw ''Cold CLM Set-AgentStreamSetting failed.'' }',
         '$coldSse = ConvertFrom-AgentSseResponse -RawText (": keepalive`ndata: {`"choices`":[{`"index`":0,`"delta`":{`"content`":`"cold-`"}}]}", "", "data: {`"choices`":[{`"index`":0,`"delta`":{`"content`":`"sse`"},`"finish_reason`":`"stop`"}]}", "", "data: [DONE]" -join "`n")',

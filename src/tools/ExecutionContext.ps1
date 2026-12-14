@@ -19,6 +19,29 @@ function Get-CurrentTurnWritePathsSince {
     return ,$paths
 }
 
+function Get-ActiveAgentSession {
+    return @{
+        id = [string]$script:ActiveSessionId
+        file = [string]$script:ActiveSessionFile
+        model = [string]$script:ActiveModelId
+        endpoint = [string]$script:ActiveEndpoint
+        workspace = [string]$script:ActiveWorkspace
+        state = $script:ActiveState
+        todos = @(Copy-SessionHashtableArray -Items $script:ActiveSessionTodos)
+    }
+}
+
+function Set-ActiveAgentSession {
+    param([hashtable]$Session)
+    $script:ActiveSessionId = [string]$Session.id
+    $script:ActiveSessionFile = [string]$Session.file
+    $script:ActiveModelId = [string]$Session.model
+    $script:ActiveEndpoint = [string]$Session.endpoint
+    $script:ActiveWorkspace = [string]$Session.workspace
+    $script:ActiveState = $Session.state
+    $script:ActiveSessionTodos = @(Copy-SessionHashtableArray -Items $Session.todos)
+}
+
 function Get-AgentExecutionContext {
     return @{
         agent_permission = [string]$script:AgentPermission
@@ -29,11 +52,7 @@ function Get-AgentExecutionContext {
         excluded_tools = @(if ($null -ne $script:ExcludedTools) { @($script:ExcludedTools) })
         no_tools = [bool]$script:NoTools
         subagent_depth = [int]$script:SubagentDepth
-        active_model_id = [string]$script:ActiveModelId
-        active_endpoint = [string]$script:ActiveEndpoint
-        active_workspace = [string]$script:ActiveWorkspace
-        active_state = $script:ActiveState
-        active_session_todos = @(if ($null -ne $script:ActiveSessionTodos) { Copy-SessionHashtableArray -Items $script:ActiveSessionTodos } else { @() })
+        session = Get-ActiveAgentSession
         writes_count = @(if ($null -ne $script:CurrentTurnWrites) { @($script:CurrentTurnWrites) }).Count
     }
 }
@@ -76,9 +95,5 @@ function Restore-AgentExecutionContext {
     $script:ExcludedTools = @(if ($null -ne $Context.excluded_tools) { @($Context.excluded_tools) })
     $script:NoTools = [bool]$Context.no_tools
     $script:SubagentDepth = [int]$Context.subagent_depth
-    $script:ActiveModelId = [string]$Context.active_model_id
-    $script:ActiveEndpoint = [string]$Context.active_endpoint
-    $script:ActiveWorkspace = [string]$Context.active_workspace
-    $script:ActiveState = $Context.active_state
-    $script:ActiveSessionTodos = @(if ($null -ne $Context.active_session_todos) { Copy-SessionHashtableArray -Items $Context.active_session_todos } else { @() })
+    Set-ActiveAgentSession -Session $Context.session
 }
