@@ -151,7 +151,7 @@ For `find_files`, offsets count eligible files and directories in traversal orde
 2. **Bundle the artifact** via `.\build.ps1`, which validates 7-bit ASCII across `build.ps1`, `src/*.ps1`, and `tests/*.ps1`, ensures every `src/**/*.ps1` file is listed in `$modules`, normalizes line endings to LF, and writes `shellossus.ps1`.
 3. **Run the verification suite** via `.\tests\smoke.ps1`:
    - Builds a missing script on fresh checkouts and runs `.\build.ps1 -Check` to confirm `shellossus.ps1` is byte-for-byte in sync with `src/*.ps1`.
-   - Discovers `*.Tests.ps1` under `tests/` recursively. Each file runs in a fresh PowerShell process with `-NoProfile -NonInteractive`. Shared fixtures live in [TestHelpers.ps1](../tests/TestHelpers.ps1) and [helpers](../tests/helpers/).
+   - Discovers `*.Tests.ps1` under `tests/` recursively. Each file runs in a fresh PowerShell process with `-NoProfile -NonInteractive`. The `theme` group covers terminal interaction and rendering. Shared fixtures live in [TestHelpers.ps1](../tests/TestHelpers.ps1) and [helpers](../tests/helpers/).
    - Repeats Doctor and [reliability](../tests/reliability/) tests in ConstrainedLanguage. [Dedicated CLM suites](../tests/constrainedlanguage/) also exercise a cold start before loading the agent.
    - Matches `-Filter` against the relative path, filename, or group (including the old group filename). Use `-Filter 'tools/*'` for a group or `-Filter 'tools/FileOperations.Tests.ps1'` for one suite. The summary counts suite runs, reports failures and elapsed time, and returns a failing exit code for any failure or empty selection.
 
@@ -175,4 +175,4 @@ For manual pre-release validation against a real OpenAI-compatible API endpoint 
 .\tests\live-e2e.ps1 -BaseUrl https://api.example.com/v1 -Model your-model-id -IncludeConstrainedLanguage
 ```
 
-It exercises `-Doctor -Mode json`, Cyrillic UTF-8 chat, tool-calling roundtrips (`write_file` -> `read_file` -> `edit_file` -> `grep_files`), `-Stream` SSE assembly, `Invoke-AgentCompact`, and optional cold-start `ConstrainedLanguage` execution inside an isolated temporary workspace.
+The subprocess helpers live in [`tests/helpers/LiveRunner.ps1`](../tests/helpers/LiveRunner.ps1). The suite exercises `-Doctor -Mode json`, Cyrillic UTF-8 chat, tool-calling roundtrips (`write_file` -> `read_file` -> `edit_file` -> `grep_files`), `-Stream` SSE assembly, `Invoke-AgentCompact`, and optional cold-start `ConstrainedLanguage` execution inside an isolated temporary workspace.
