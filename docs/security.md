@@ -107,7 +107,7 @@ Before running any tool from a model response, Shellossus checks the entire batc
 | Model request timeout | `180`s default (`10`..`1800`s) | Retries transient failures within a `3600`s per-step wall-clock cap |
 | SSE stream verification (`-Stream`) | `[DONE]` + `finish_reason` | Incomplete or error streams are rejected before state/tool changes |
 | Web fetch size | `2 MiB` | Download worker stopped and rejected |
-| Memory file (`MEMORY.md`) | `256 KiB` | Write rejected before staging |
+| Memory file (`MEMORY.md`) | `256 KiB` | Write rejected before replacing the target |
 | Session storage (`.jsonl`) | `32 MiB`, `10,000` records, `5,000` tree nodes | Rejects oversized writes/imports; start a fresh session via `/new` |
 | Workspace traversal (`find_files`, `grep_files`) | `10,000` directory entries | Follow `next_file_offset` while available. For `max_entries` with no cursor, narrow the search path. |
 | Regex content scan (`grep_files`) | `100` ms / match, `10`s total scan | Stops cleanly with explicit timeout truncation metadata |

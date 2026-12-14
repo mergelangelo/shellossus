@@ -106,7 +106,8 @@ function Invoke-AgentMemory {
 
     $cardPrinted = $false
     if ($action -in @('append', 'set', 'clear')) {
-        if ((Get-AgentUtf8ByteCount $updatedText) -gt $script:AgentMaxMemoryBytes) {
+        $originalHash = if ($null -ne $before) { Read-AgentUndoContent -Path $targetPath -Hash }
+        if ($updatedText.Length -gt $script:AgentMaxMemoryBytes) {
             throw "Memory exceeds the $($script:AgentMaxMemoryBytes)-byte limit."
         }
         $needsConfirm = ($script:AgentPermission -eq 'Ask') -and (-not ($Arguments.user_initiated -eq $true))
@@ -150,11 +151,11 @@ function Invoke-AgentMemory {
             $before = $fresh
             $rebuilt = Format-MemoryAppendText -Existing $before -Content $content
             $updatedText = [string]$rebuilt.text
-            if ((Get-AgentUtf8ByteCount $updatedText) -gt $script:AgentMaxMemoryBytes) {
+            if ($updatedText.Length -gt $script:AgentMaxMemoryBytes) {
                 throw "Memory exceeds the $($script:AgentMaxMemoryBytes)-byte limit."
             }
         }
-        elseif ($fresh -cne $before) {
+        elseif ($fresh -cne $before -or ($null -ne $before -and (Read-AgentUndoContent -Path $targetPath -Hash) -cne $originalHash)) {
             throw 'Memory file changed during confirmation. No write performed.'
         }
 
@@ -170,11 +171,24 @@ function Invoke-AgentMemory {
                 $afterHash = $null
                 $writeAction = 'deleted'
                 if ($action -ne 'clear') {
+                    $encoding = if ($null -ne $before) { Get-AgentEditableEncoding -Path $targetPath } else { 'utf8NoBOM' }
+                    $updatedText = ConvertTo-ExistingLineEndings -Content $updatedText -Original $before
                     $after = $updatedText
                     $writeAction = if ($null -eq $before) { 'created' } else { 'modified' }
                     $stageFile = New-AgentTempFile
-                    Set-AgentUtf8Content -LiteralPath $stageFile.FullName -Value $after
-                    if ((Read-AgentUndoContent -Path $stageFile.FullName) -cne $after) {
+                    if ($null -ne $before) {
+                        # Reject lossy decoding before using this text to rebuild memory.
+                        Set-AgentEditableContent -Path $stageFile.FullName -Text $before -Encoding $encoding
+                        if ((Read-AgentUndoContent -Path $stageFile.FullName -Hash) -cne $beforeHash) {
+                            throw 'Memory file changed or has unsupported encoding. No write performed.'
+                        }
+                    }
+                    Set-AgentEditableContent -Path $stageFile.FullName -Text $after -Encoding $encoding
+                    if ((Get-Item -LiteralPath $stageFile.FullName -Force -ErrorAction Stop).Length -gt $script:AgentMaxMemoryBytes) {
+                        throw "Memory exceeds the $($script:AgentMaxMemoryBytes)-byte limit."
+                    }
+                    if ((Get-AgentEditableEncoding -Path $stageFile.FullName) -ne $encoding -or
+                        -not $after.Equals((Read-AgentUndoContent -Path $stageFile.FullName), [StringComparison]::Ordinal)) {
                         throw 'Staged memory verification failed. No write performed.'
                     }
                     $afterHash = Read-AgentUndoContent -Path $stageFile.FullName -Hash

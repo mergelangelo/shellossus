@@ -19,6 +19,38 @@ $script:AgentPermission = 'AutoEdit'
 $testBackups = @()
 $testProcesses = @()
 try {
+    # MemoryPreservesEncodingAndNewlines, including the manual and global paths.
+    & {
+        $root = Join-Path $workspacePath 'memory-format'
+        $configDir = Join-Path $root 'config'
+        New-Item -ItemType Directory -Path $configDir -Force | Out-Null
+        foreach ($scope in 'global','workspace') {
+            $folder = if ($scope -eq 'global') { $configDir } else { $root }
+            $path = Join-Path $folder 'MEMORY.md'
+            foreach ($encoding in 'Unicode','BigEndianUnicode','utf8BOM','utf8NoBOM') {
+                Set-AgentEditableContent -Path $path -Text "# Project Memory`r`n- older`r`n" -Encoding $encoding
+                $original = Get-AgentFileContentDigest -LiteralPath $path
+                $params = @{ scope = $scope; config_dir = $configDir; action = 'append'; content = 'another' }
+                $null = Invoke-AgentMemory -Root $root -Arguments $params
+                $snapshot = Read-AgentEditableFile -Path $path
+                Assert-True ($snapshot.encoding -eq $encoding -and $snapshot.text -ceq "# Project Memory`r`n- older`r`n- another`r`n") 'Append changed memory format'
+                $params.action = 'set'
+                $params.content = "first`nlast"
+                $null = Invoke-AgentMemory -Root $root -Arguments $params
+                $snapshot = Read-AgentEditableFile -Path $path
+                Assert-True ($snapshot.encoding -eq $encoding -and $snapshot.text -ceq "first`r`nlast`r`n") 'Set changed memory format'
+                Invoke-AgentUndo -State @{} -UndoEntry @{ writes = $script:CurrentTurnWrites; messages = @() }
+                $script:CurrentTurnWrites = @()
+                Assert-True ((Get-AgentFileContentDigest -LiteralPath $path) -ceq $original) 'Memory undo changed bytes'
+            }
+        }
+        Set-AgentEditableContent -Path $path -Text 'memo' -Encoding 'Unicode'
+        $params.content = 'z' * 131071
+        $failure = ''
+        try { $null = Invoke-AgentMemory -Root $root -Arguments $params } catch { $failure = $_.Exception.Message }
+        Assert-True ($failure -like '*byte limit*' -and (Get-Item -LiteralPath $path).Length -eq 10) 'Memory exceeded encoded byte limit'
+    }
+
     # Byte limit includes the original BOM and encoding, even for a tiny edit.
     & {
         $path = Join-Path $workspacePath 'size-limit.txt'
@@ -1183,8 +1215,8 @@ try {
         $probe = @{ reads = 0; fail_at = 0; backup = ''; corrupt_backup = $false }
         function Get-Content {
             [CmdletBinding()]
-            param($LiteralPath, [switch]$Raw, $Encoding)
-            if ($LiteralPath -eq $readErrorMemory) {
+            param($LiteralPath, [switch]$Raw, $Encoding, [switch]$AsByteStream, [int]$TotalCount, [int]$ReadCount)
+            if ($LiteralPath -eq $readErrorMemory -and $Raw) {
                 $probe.reads++
                 if ($probe.reads -eq $probe.fail_at) {
                     $readAction = $PSBoundParameters['ErrorAction']
