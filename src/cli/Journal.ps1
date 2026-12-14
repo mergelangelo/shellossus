@@ -114,7 +114,7 @@ function Invoke-ReplCheckpointCommand {
     }
     elseif ($available[$name] -eq 0) { Write-Host '  Already at checkpoint.' }
     else {
-        return Invoke-ReplUndoCommand -State $State -SessionFile $SessionFile -RootPath $RootPath -Model $Model -UndoStack $UndoStack -Count $available[$name] -RequireLatest
+        return Invoke-ReplUndoCommand -State $State -SessionFile $SessionFile -RootPath $RootPath -Model $Model -UndoStack $UndoStack -Count $available[$name]
     }
     return $unchanged
 }

@@ -1,6 +1,29 @@
 param([switch]$ConstrainedLanguage)
 . "$PSScriptRoot\..\helpers\ReliabilitySetup.ps1"
 try {
+    # A user can manually restore the intermediate bytes of a two-write turn.
+    # Such a match must not authorize the earlier create to remove the file.
+    $path = Join-Path $workspacePath 'restored.txt'
+    $script:CurrentTurnWrites = @()
+    foreach ($value in 'intermediate','latest') {
+        $arguments = @{ path = 'restored.txt'; content = $value; overwrite = $true }
+        $call = @{ id = 'x'; type = 'function'; function = @{ name = 'write_file'; arguments = ($arguments | ConvertTo-Json -Compress) } }
+        $null = Invoke-AgentTool -Root $workspacePath -Call $call
+    }
+    $backup = $script:CurrentTurnWrites[1].backup
+    $testBackups += $backup
+    $single = @{ writes = $script:CurrentTurnWrites; messages = @(@{ role = 'system'; content = 'before' }) }
+    Set-AgentUtf8Content -LiteralPath $path -Value 'intermediate'
+    $state = @{ messages = @(@{ role = 'system'; content = 'after' }) }
+    $refused = Invoke-ReplUndoCommand -State $state -RootPath $workspacePath -UndoStack @($single) 6>$null
+    Assert-True ($refused.undo_stack.Count -eq 1 -and (Test-Path $path) -and (Test-Path $backup)) 'Single undo deleted manually restored intermediate content'
+    Assert-True ((Get-Content $path -Raw) -ceq 'intermediate' -and $state.messages[0].content -ceq 'after') 'Conflict changed file or history'
+    Set-AgentUtf8Content -LiteralPath $path -Value 'latest'
+    $retry = Invoke-ReplUndoCommand -Count 1 -State $state -RootPath $workspacePath -UndoStack $refused.undo_stack 6>$null
+    Assert-True ($retry.undo_stack.Count -eq 0 -and -not (Test-Path $path) -and -not (Test-Path $backup)) 'Retry failed after resolving conflict'
+
+    $testBackups = @()
+    $script:CurrentTurnWrites = @()
     $a = Join-Path $workspacePath 'a.txt'
     $b = Join-Path $workspacePath 'b.txt'
     Set-AgentUtf8Content -LiteralPath $a -Value 'base'

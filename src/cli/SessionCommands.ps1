@@ -19,7 +19,7 @@ function Test-UndoDropsLaterShellMessage {
 }
 
 function Invoke-ReplUndoCommand {
-    param($State, [string]$SessionFile = '', [string]$RootPath, [string]$Model = '', [AllowEmptyCollection()][array]$UndoStack = @(), [string]$Count = '1', [switch]$RequireLatest)
+    param($State, [string]$SessionFile = '', [string]$RootPath, [string]$Model = '', [AllowEmptyCollection()][array]$UndoStack = @(), [string]$Count = '1')
     if ($UndoStack.Count -eq 0) {
         Write-Host ($script:Gm.Grey1 + '  Nothing to undo.' + $script:Gm.Reset)
         return @{ state = $State; undo_stack = @() }
@@ -29,12 +29,13 @@ function Invoke-ReplUndoCommand {
         return @{ state = $State; undo_stack = @($UndoStack) }
     }
     $start = $UndoStack.Count - [int]$Count
-    $lastUndo = $UndoStack[$start]
-    if ([int]$Count -gt 1 -or $RequireLatest) {
+    # Operator requests must match the latest write even for a single frame:
+    # an intermediate value may have been restored manually.
+    $lastUndo = @{} + $UndoStack[$start]
+    $lastUndo.require_latest = $true
+    if ([int]$Count -gt 1) {
         # The earliest snapshot owns the conversation. Share write records with
         # their frames so partial I/O failures remain recoverable on retry.
-        $lastUndo = @{} + $lastUndo
-        $lastUndo.require_latest = $true
         $lastUndo.writes = @(for ($i = $start; $i -lt $UndoStack.Count; $i++) {
             foreach ($write in $UndoStack[$i].writes) { $write }
         })
