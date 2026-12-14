@@ -19,6 +19,32 @@ $script:AgentPermission = 'AutoEdit'
 $testBackups = @()
 $testProcesses = @()
 try {
+    # Byte limit includes the original BOM and encoding, even for a tiny edit.
+    & {
+        $path = Join-Path $workspacePath 'size-limit.txt'
+        foreach ($encoding in 'Unicode','BigEndianUnicode','utf8BOM','utf8NoBOM') {
+            $count = if ($encoding -in 'Unicode','BigEndianUnicode') { 524280 } elseif ($encoding -eq 'utf8BOM') { 1048566 } else { 1048569 }
+            Set-AgentEditableContent -Path $path -Text (('a' * $count) + 'target') -Encoding $encoding
+            $before = Get-AgentFileContentDigest -LiteralPath $path
+            $call = @{ function = @{ name = 'edit_file'; arguments = '{"path":"size-limit.txt","old_text":"target","new_text":"a little longer"}' } }
+            $result = Invoke-AgentTool -Root $workspacePath -Call $call | ConvertFrom-Json
+            Assert-True ($result.error -like '*1 MiB*' -and $script:CurrentTurnWrites.Count -eq 0) "Oversized $encoding edit accepted"
+            Assert-True ((Get-AgentFileContentDigest -LiteralPath $path) -ceq $before) 'Oversized edit changed bytes'
+            $call.function.arguments = '{"path":"size-limit.txt","old_text":"target","new_text":"updated"}'
+            $result = Invoke-AgentTool -Root $workspacePath -Call $call | ConvertFrom-Json
+            Assert-True ($result.status -eq 'written' -and (Get-Item -LiteralPath $path).Length -eq 1MB) 'Exactly 1 MiB must fit'
+            $call.function.arguments = '{"path":"size-limit.txt","old_text":"updated","new_text":"updated!"}'
+            $result = Invoke-AgentTool -Root $workspacePath -Call $call | ConvertFrom-Json
+            Assert-True ($result.error -like '*1 MiB*') 'One additional character exceeded byte limit'
+            Invoke-AgentUndo -State @{} -UndoEntry @{ writes = $script:CurrentTurnWrites; messages = @() }
+            $script:CurrentTurnWrites = @()
+        }
+        Set-AgentEditableContent -Path $path -Text 'short' -Encoding 'Unicode'
+        $overwrite = @{ path = 'size-limit.txt'; content = ('z' * 524288); overwrite = $true } | ConvertTo-Json -Compress
+        $result = Invoke-AgentTool -Root $workspacePath -Call @{ function = @{ name = 'write_file'; arguments = $overwrite } } | ConvertFrom-Json
+        Assert-True ($result.error -like '*1 MiB*' -and (Get-Item -LiteralPath $path).Length -eq 12) 'UTF-16 overwrite ignored BOM'
+    }
+
     # Leading LF in model text must not match only the LF half of a CRLF.
     & {
         $path = Join-Path $workspacePath 'leading-lf.txt'

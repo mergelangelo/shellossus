@@ -251,6 +251,9 @@ function Invoke-AgentStagedWrite {
             Copy-Item -LiteralPath $path -Destination $stageFile.FullName -Force -ErrorAction Stop
         }
         Set-AgentEditableContent -Path $stageFile.FullName -Text $after -Encoding $encoding
+        if ((Get-Item -LiteralPath $stageFile.FullName -Force -ErrorAction Stop).Length -gt 1MB) {
+            throw 'Encoded file exceeds 1 MiB limit. No write performed.'
+        }
         $stagedCheck = Read-AgentUndoContent -Path $stageFile.FullName
         if (-not $after.Equals($stagedCheck, [StringComparison]::Ordinal) -or
             (Get-AgentEditableEncoding -Path $stageFile.FullName) -ne $encoding) {

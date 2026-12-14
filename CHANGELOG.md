@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Edits and overwrites reject encoded files above 1 MiB before replacing the original.
 - Edits spanning the start of a line now consume the entire CRLF pair without leaving a stray carriage return.
 - A failed move restores its destination before returning an error. Conflicts stop the turn and keep recovery backups.
 - JSON and streaming replies, tool arguments and session replay preserve ISO 8601 text exactly, including its original time zone offset and fractional precision.
