@@ -398,7 +398,7 @@ function Invoke-AgentTurn {
             if ($null -eq $output) {
                 $pageBudget = -1
                 if ($canonToolName -in @('read_file', 'find_files', 'grep_files')) {
-                    $pageBudget = Get-AgentResultBudgetBytes -State $State -ModelId $ModelId -Tools $activeTools -Calls $message.tool_calls -Index $callIndex
+                    $pageBudget = Get-AgentResultBudgetBytes -State $State -ModelId $ModelId -Tools $activeTools -Calls $message.tool_calls -Index $callIndex -ArgumentsById $argumentsById
                 }
                 $output = Invoke-AgentTool -Root $Root -Call $call -ApiKey $ApiKey -ResultBudgetBytes $pageBudget
             }

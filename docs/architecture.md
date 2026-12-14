@@ -137,7 +137,7 @@ All 15 canonical tools defined in [`src/tools/Schemas.ps1`](../src/tools/Schemas
 | `ask_user` | Ask multiple-choice questions or request explicit plan review | Interactive UI; outside `/undo` |
 | `memory` | `view`, `append`, `set`, or `clear` workspace/global `MEMORY.md` | Fixed memory paths; tool writes tracked by `/undo` |
 
-`read_file` character cursors count UTF-16 code units starting at 1. Page boundaries leave a surrogate pair together. Before reading, the loop estimates the next request with pending tool envelopes, shares available bytes across calls and checks the escaped page including cursor metadata. Dispatch still checks the final body.
+`read_file` character cursors count UTF-16 code units starting at 1. Page boundaries leave a surrogate pair together. Before reading, the loop estimates the next request with pending tool envelopes, allocates extra space for requested grep context lines in mixed batches, shares the remainder across calls and checks the escaped page including cursor metadata. Dispatch still checks the final body.
 
 `find_files` retains `files` and `matches` for JSONL and saved sessions. The API request omits `files` when it duplicates `matches`.
 

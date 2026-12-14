@@ -120,7 +120,7 @@ function New-AgentTurnRequest {
 }
 
 function Get-AgentResultBudgetBytes {
-    param($State, [string]$ModelId, [array]$Tools, [array]$Calls, [int]$Index)
+    param($State, [string]$ModelId, [array]$Tools, [array]$Calls, [int]$Index, $ArgumentsById = $null)
     # Reserve actual IDs and envelopes for pending calls without adding fake results to history.
     $pending = @(for ($i = $Index; $i -lt $Calls.Count; $i++) {
         @{ role = 'tool'; tool_call_id = $Calls[$i].id; content = '{}' }
@@ -130,13 +130,37 @@ function Get-AgentResultBudgetBytes {
     $budget = Measure-AgentTurnRequest -State $preview -ModelId $ModelId -Tools $Tools
     # Leave a token for rounding. Re-evaluate after each result to reuse unspent space.
     $remaining = $budget.input_limit - $budget.request_tokens - 1
+    # A grep hit with context is indivisible. Estimate its extra space from
+    # the 300-character line cap (both sides, plus the repeated matching line).
+    # Actual JSON sizes and the final dispatch preflight still govern the limit.
+    $extra = 0
+    $currentExtra = 0
+    if ($pending.Count -gt 1 -and $ArgumentsById) {
+        for ($i = $Index; $i -lt $Calls.Count; $i++) {
+            $call = $Calls[$i]
+            if ((Resolve-ToolCanonicalName -Name $call.function.name) -ne 'grep_files') { continue }
+            $context = [int]$ArgumentsById[$call.id].context_lines
+            if ($context -gt 0) {
+                $bytes = 300 * (2 * $context + 1)
+                $extra += $bytes
+                if ($i -eq $Index) { $currentExtra = $bytes }
+            }
+        }
+    }
     # Avoid forcing a summary of the user's question just to fit a larger page.
     $beforeCompact = $script:CompactThresholdTokens - $budget.request_tokens - 1
-    if ($beforeCompact -ge (256 * $pending.Count) -and $beforeCompact -lt $remaining) {
+    if ($beforeCompact -ge (256 * $pending.Count + $extra / 4) -and $beforeCompact -lt $remaining) {
         $remaining = $beforeCompact
     }
     if ($remaining -le 0) { return 0 }
-    return [int](($remaining * 4) / $pending.Count)
+    $available = $remaining * 4
+    if ($extra -eq 0) { return [int]($available / $pending.Count) }
+    # Share any shortfall proportionally. Keep up to 512 bytes per call
+    # for basic result fields, cursors and at least a short line.
+    $pool = $available - (512 * $pending.Count)
+    if ($pool -le 0) { return [int]($available / $pending.Count) }
+    if ($pool -gt $extra) { $pool = $extra }
+    return [int](($available - $pool) / $pending.Count + $pool * ($currentExtra / $extra))
 }
 
 function Test-AgentResultFits {

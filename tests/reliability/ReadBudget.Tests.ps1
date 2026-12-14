@@ -1,6 +1,32 @@
 param([switch]$ConstrainedLanguage)
 . "$PSScriptRoot\..\helpers\ReliabilitySetup.ps1"
 try {
+    # A read must leave room for a later indivisible grep hit plus surrounding lines.
+    $null = Set-AgentContextLimits -WindowSpec 8000 -CompactSpec '100%'
+    $lines = @((@('x' * 255) * 5) + @('needle') + (@('z' * 255) * 5))
+    Set-AgentUtf8Content -LiteralPath (Join-Path $workspacePath 'context.log') -Value ($lines -join "`n")
+    Set-AgentUtf8Content -LiteralPath (Join-Path $workspacePath 'many.txt') -Value ((@('x' * 78) * 300) -join "`n")
+    $calls = @(
+        @{ id = 'a'; type = 'function'; function = @{ name = 'read_file'; arguments = '{"path":"many.txt"}' } }
+        @{ id = 'b'; type = 'function'; function = @{ name = 'grep_files'; arguments = '{"path":".","pattern":"needle","context_lines":5,"literal":true}' } }
+    )
+    $history = @(@{ role = 'user'; content = '' }, @{ role = 'assistant'; tool_calls = $calls })
+    $state = @{ messages = $history }
+    $toolset = @(Get-AgentTools)
+    $argumentsById = Assert-AgentToolCallBatch -Message $history[1] -FinishReason 'tool_calls' -PassThru
+    $initial = Measure-AgentTurnRequest -State $state -ModelId 'mock' -Tools $toolset
+    $state.messages[0].content = 'p' * ((6000 - $initial.request_tokens) * 4)
+    for ($i = 0; $i -lt 2; $i++) {
+        $budget = Get-AgentResultBudgetBytes -State $state -ModelId 'mock' -Tools $toolset -Calls $calls -Index $i -ArgumentsById $argumentsById
+        $output = Invoke-AgentTool -Root $workspacePath -Call $calls[$i] -ResultBudgetBytes $budget
+        $state.messages += @{ role = 'tool'; tool_call_id = $calls[$i].id; content = $output }
+    }
+    $first = ConvertFrom-AgentJson -Json $state.messages[-2].content
+    $last = ConvertFrom-AgentJson -Json $state.messages[-1].content
+    Assert-True ($first.text.Length -gt 0 -and $first.next_start_line -gt 1 -and $last.matches[0].context.Count -eq 11) 'Incomplete mixed results'
+    $post = Measure-AgentTurnRequest -State $state -ModelId 'mock' -Tools $toolset
+    Assert-True ($post.request_tokens -le $post.input_limit) 'Read crowded out later grep hit'
+
     # SmallWindowDefaultRead. Capture the two real HTTP bodies, including tool envelopes.
     function Invoke-WebRequest {
         param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
