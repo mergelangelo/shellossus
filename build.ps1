@@ -103,6 +103,7 @@ $modules = @(
     'cli/Help.ps1',
     'cli/Settings.ps1',
     'cli/Commands.ps1',
+    'cli/Journal.ps1',
     'cli/SessionCommands.ps1',
     'cli/Startup.ps1',
     'Cli.ps1'

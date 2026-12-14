@@ -1,6 +1,6 @@
 # Architecture & Build Pipeline
 
-`shellossus` uses a **dual-distribution architecture**: contributors work in 70 small, focused PowerShell modules under [`src/`](../src/), while [`build.ps1`](../build.ps1) compiles them into the standalone, pure 7-bit ASCII `shellossus.ps1` artifact in the repository root. The artifact is ignored by Git. CI builds it from source on each host. The release job builds the tagged source again and publishes the verified script with its SHA-256 checksum.
+`shellossus` uses a **dual-distribution architecture**: contributors work in 71 small, focused PowerShell modules under [`src/`](../src/), while [`build.ps1`](../build.ps1) compiles them into the standalone, pure 7-bit ASCII `shellossus.ps1` artifact in the repository root. The artifact is ignored by Git. CI builds it from source on each host. The release job builds the tagged source again and publishes the verified script with its SHA-256 checksum.
 
 This design gives maintainers clean separation of concerns and fast unit testing without sacrificing single-file deployment on locked-down Windows desktops, Citrix/VDI sessions, and jump hosts.
 
@@ -8,7 +8,7 @@ This design gives maintainers clean separation of concerns and fast unit testing
 
 ## Module Map (`src/` -> `shellossus.ps1`)
 
-`build.ps1` concatenates the 70 modules below in exact dependency order and fails if any `.ps1` file under `src/` is unlisted or contains non-ASCII characters:
+`build.ps1` concatenates the 71 modules below in exact dependency order and fails if any `.ps1` file under `src/` is unlisted or contains non-ASCII characters:
 
 ### 1. Core Foundation & Theme
 - [`src/Config.ps1`](../src/Config.ps1) — Configuration, API credentials, private storage and endpoint validation.
@@ -86,6 +86,7 @@ This design gives maintainers clean separation of concerns and fast unit testing
 - [`src/cli/Help.ps1`](../src/cli/Help.ps1) — Standalone CLI reference, startup banner and catalog cards.
 - [`src/cli/Settings.ps1`](../src/cli/Settings.ps1) — Interactive memory, permissions, diagnostics, reasoning, context, model and theme.
 - [`src/cli/Commands.ps1`](../src/cli/Commands.ps1) — Session creation, branching, import, export, clipboard, reload and save.
+- [`src/cli/Journal.ps1`](../src/cli/Journal.ps1) — Local file changes, verified diff previews and usage totals.
 - [`src/cli/SessionCommands.ps1`](../src/cli/SessionCommands.ps1) — Undo, model switching, compaction, resume, continuation and operator commands.
 - [`src/cli/Startup.ps1`](../src/cli/Startup.ps1) — Worker and utility modes, setup wizard and configuration resolution.
 - [`src/Cli.ps1`](../src/Cli.ps1) — Workspace and session startup, one-shot prompts and interactive command loop.

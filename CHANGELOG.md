@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- `/changes`, `/diff [all]` and `/usage` inspect the local journal and reported session tokens.
 - An opt-in 30-case benchmark measures file editing accuracy, model steps, tool calls, reported tokens and elapsed time.
 
 ### Changed

@@ -459,9 +459,9 @@ try {
     $innerFenceCodeLines = @($plainReplyLines | Where-Object { $_.Contains('```powershell') -or $_.Contains('  ```  ') })
     Assert-True ($codeCloseBorders.Count -eq 2 -and $innerFenceCodeLines.Count -eq 2) "Write-AgentReply failed nested fence handling or EOF unclosed fence closure: $($plainReplyLines -join ' || ')"
 
-    # Regression: Format-TuiHelpCard fits 80-column card box without line wrapping (33 body lines + 2 borders = 35 lines).
+    # Regression: Format-TuiHelpCard fits 80-column card box without line wrapping (36 body lines + 2 borders = 38 lines).
     $helpLinesCheck = @(Format-TuiHelpCard)
-    Assert-True ($helpLinesCheck.Count -eq 35) "Expected Format-TuiHelpCard to have 35 lines without wrapping, got $($helpLinesCheck.Count)."
+    Assert-True ($helpLinesCheck.Count -eq 38) "Expected Format-TuiHelpCard to have 38 lines without wrapping, got $($helpLinesCheck.Count)."
 
     # Regression (Task 7): Format-MarkdownTable clamps wide tables to fit within terminal width.
     $wideColA = 'A' * 65

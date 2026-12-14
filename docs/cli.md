@@ -129,6 +129,9 @@ Commands marked with *(picker)* open an interactive TUI selector when called wit
 
 | Command | Short Alias | Description |
 | :--- | :--- | :--- |
+| `/usage` | | Show cumulative input, output and total tokens reported by the provider for this session. Missing usage contributes zero. |
+| `/changes` | | List net file changes recorded in the retained undo stack (up to 20 turns). |
+| `/diff [all]` | | Preview the last turn, or the net changes across the retained stack with `all`. Uses local backups and verified current text files. External edits and unsupported files are skipped. |
 | `/undo` | `/u` | Revert the last tracked turn (file edits, subagent edits, `memory` tool writes, conversation, and `todo` board). |
 | `/retry` | — | Resend the last failed user prompt (including its original `@file` attachments). |
 | `/continue [steps]` | — | Continue execution after hitting `-MaxSteps` (1..500 steps) or continue from the last message. |
