@@ -1,6 +1,6 @@
 # Architecture & Build Pipeline
 
-`shellossus` uses a **dual-distribution architecture**: contributors work in 36 small, focused PowerShell modules under [`src/`](../src/), while [`build.ps1`](../build.ps1) compiles them into the standalone, pure 7-bit ASCII `shellossus.ps1` artifact in the repository root. The artifact is ignored by Git. CI builds it from source on each host. The release job builds the tagged source again and publishes the verified script with its SHA-256 checksum.
+`shellossus` uses a **dual-distribution architecture**: contributors work in 70 small, focused PowerShell modules under [`src/`](../src/), while [`build.ps1`](../build.ps1) compiles them into the standalone, pure 7-bit ASCII `shellossus.ps1` artifact in the repository root. The artifact is ignored by Git. CI builds it from source on each host. The release job builds the tagged source again and publishes the verified script with its SHA-256 checksum.
 
 This design gives maintainers clean separation of concerns and fast unit testing without sacrificing single-file deployment on locked-down Windows desktops, Citrix/VDI sessions, and jump hosts.
 
@@ -8,10 +8,11 @@ This design gives maintainers clean separation of concerns and fast unit testing
 
 ## Module Map (`src/` -> `shellossus.ps1`)
 
-`build.ps1` concatenates the 36 modules below in exact dependency order and fails if any `.ps1` file under `src/` is unlisted or contains non-ASCII characters:
+`build.ps1` concatenates the 70 modules below in exact dependency order and fails if any `.ps1` file under `src/` is unlisted or contains non-ASCII characters:
 
 ### 1. Core Foundation & Theme
-- **[`src/Config.ps1`](../src/Config.ps1):** Plain-data `SHELLOSSUS_*` config parser/writer (`Read-AgentConfig`, `Save-AgentConfig`), private ACL/mode checks (`Test-AgentConfigPrivacy`), `ConstrainedLanguage`-safe temp/UTF-8 helpers (`New-AgentTempFile`, `Set-AgentUtf8Content`), workspace path & reparse-point enforcement (`Resolve-AgentPath`, `Test-PathHasReparsePoint`), and `.env` secret blocking (`Test-IsSecretFile`).
+- [`src/Config.ps1`](../src/Config.ps1) — Configuration, API credentials, private storage and endpoint validation.
+- [`src/Paths.ps1`](../src/Paths.ps1) — Error formatting, secret-file guards, workspace resolution, reparse checks and UTF-8 staging.
 - **[`src/Theme.ps1`](../src/Theme.ps1):** 9 built-in 24-bit TrueColor palettes (`gruvbox-material` default, `catppuccin-mocha`, `tokyo-night`, `dracula`, `nord`, `one-dark`, `rose-pine`, `kanagawa`, `catppuccin-latte`), palette switching (`Set-AgentTheme`), and terminal box-drawing glyphs.
 
 ### 2. Terminal UI (`src/ui/`)
@@ -21,16 +22,32 @@ This design gives maintainers clean separation of concerns and fast unit testing
 - **[`src/ui/Markdown.ps1`](../src/ui/Markdown.ps1):** Markdown headings, lists, code blocks, inline styles, visible-width-aligned tables (`Get-VisibleLength`, `Format-MarkdownTable`), incremental line-buffered Markdown streaming (`New-AgentMarkdownStreamState`, `Write-AgentMarkdownStreamLine`, `Flush-AgentMarkdownStream`), `reasoning_content` blocks (`Write-AgentReasoning`), and the half-block pixel mascot (`Write-TuiMascotCard`).
 
 ### 3. Tool Runtime & Built-in Tools (`src/tools/`)
-- **[`src/tools/Common.ps1`](../src/tools/Common.ps1):** Scoped execution state snapshot/restore (`Get-AgentExecutionContext`, `Restore-AgentExecutionContext`), canonical tool aliases (`Resolve-ToolCanonicalName`), tool filter checks (`Test-IsToolEnabled`), `ConstrainedLanguage`-safe file digests, output truncation, and runtime inspection (`Get-AgentEnvironment`).
+- [`src/tools/Common.ps1`](../src/tools/Common.ps1) — Runtime defaults and JSON parsing with lossless timestamp strings.
+- [`src/tools/ApiSettings.ps1`](../src/tools/ApiSettings.ps1) — Request limits, streaming, model settings, API headers and redaction.
+- [`src/tools/ExecutionContext.ps1`](../src/tools/ExecutionContext.ps1) — Turn write tracking and subagent execution state.
+- [`src/tools/ToolRegistry.ps1`](../src/tools/ToolRegistry.ps1) — Tool aliases and enabled-tool filters.
+- [`src/tools/FileDigest.ps1`](../src/tools/FileDigest.ps1) — UTF-8 byte counts and file digests, including the CLM fallback.
+- [`src/tools/Truncation.ps1`](../src/tools/Truncation.ps1) — Output size labels, line clipping and head/tail truncation.
+- [`src/tools/WorkerRuntime.ps1`](../src/tools/WorkerRuntime.ps1) — Host discovery, worker arguments and scoped process environments.
 - **[`src/tools/Schemas.ps1`](../src/tools/Schemas.ps1):** Single source of truth for OpenAI function schemas and parameter rules (`Get-AgentToolSpecifications`, `Get-AgentTools`, `Get-AgentCapabilities`).
 - **[`src/tools/Normalizers.ps1`](../src/tools/Normalizers.ps1):** Tolerant parameter alias/camelCase normalizers prior to validation (`Format-AgentToolArguments`).
 - **[`src/tools/Validation.ps1`](../src/tools/Validation.ps1):** Checks the entire live tool batch before accepting an assistant message. `ConvertFrom-AgentToolArguments` parses, normalizes, and validates each call. Session replay checks the stored call structure without applying current argument schemas.
 - **[`src/tools/Ignore.ps1`](../src/tools/Ignore.ps1):** Hierarchical `.gitignore` / `.ignore` / `.fdignore` compiler, turn-scoped directory walk cache, and workspace traversal (`Invoke-WorkspaceWalk`).
-- **[`src/tools/Files.ps1`](../src/tools/Files.ps1):** Encoding/BOM round-trip detection, exact/CRLF/fuzzy line matching (`Find-EditMatch`), bottom-to-top batch edits, and staged transactional writes (`Invoke-AgentWrite`, `Invoke-AgentEdit`).
-- **[`src/tools/Search.ps1`](../src/tools/Search.ps1):** Read-only inspection tools: `Invoke-AgentListFiles`, `Invoke-AgentFindFiles`, `Invoke-AgentGrepFiles` (with literal prefiltering and regex timeouts), and line/character-paginated `Invoke-AgentReadFile`.
+- [`src/tools/EditMatcher.ps1`](../src/tools/EditMatcher.ps1) — Exact, newline-aware and unambiguous fuzzy edit matching.
+- [`src/tools/FileEncoding.ps1`](../src/tools/FileEncoding.ps1) — Newline conversion, encoding detection and byte-verified editable snapshots.
+- [`src/tools/StagedWrite.ps1`](../src/tools/StagedWrite.ps1) — Confirmation, staged replacement, journal entries and cleanup.
+- [`src/tools/Files.ps1`](../src/tools/Files.ps1) — File creation, overwrite and non-overlapping batch edits.
+- [`src/tools/FileOperations.ps1`](../src/tools/FileOperations.ps1) — Confirmation, identity checks, delete and recoverable move.
+- [`src/tools/Search.ps1`](../src/tools/Search.ps1) — Directory listings, candidate globs and paginated find_files.
+- [`src/tools/GrepFiles.ps1`](../src/tools/GrepFiles.ps1) — Candidate checks, literal prefiltering and paginated content search.
+- [`src/tools/ReadFile.ps1`](../src/tools/ReadFile.ps1) — Line and character pagination for read_file.
 - **[`src/tools/Shell.ps1`](../src/tools/Shell.ps1):** Sanitized child PowerShell execution, disk-backed stdout/stderr logs, and PID/start-time descendant tree termination (`Invoke-ShellCommand`, `Invoke-AgentCommand`).
 - **[`src/tools/Undo.ps1`](../src/tools/Undo.ps1):** Verified backup creation, reverse-chain preflight validation, manual-edit conflict detection, turn transaction rollback, and recovery manifests (`Invoke-AgentUndo`, `Undo-AgentTurnTransaction`).
-- **[`src/tools/Web.ps1`](../src/tools/Web.ps1):** SSRF IP/DNS preflight (`Assert-SafeWebResolution`), web confirmation prompts, isolated `web` download worker, HTML-to-text extraction, and `Invoke-AgentFetchUrl`.
+- [`src/tools/WebRedirects.ps1`](../src/tools/WebRedirects.ps1) — HTTP redirect extraction and target resolution.
+- [`src/tools/WebValidation.ps1`](../src/tools/WebValidation.ps1) — Address classification, URL checks and DNS preflight.
+- [`src/tools/Web.ps1`](../src/tools/Web.ps1) — Web approvals, error formatting and HTML extraction.
+- [`src/tools/WebWorker.ps1`](../src/tools/WebWorker.ps1) — Isolated web worker and bounded downloads.
+- [`src/tools/FetchUrl.ps1`](../src/tools/FetchUrl.ps1) — Page retrieval and text conversion for fetch_url.
 - **[`src/tools/WebSearch.ps1`](../src/tools/WebSearch.ps1):** Pure-PowerShell UTF-8 percent-encoding/decoding, `SHELLOSSUS_SEARCH_URL` validation, and JSON/HTML search result extraction (`Invoke-AgentWebSearch`).
 - **[`src/tools/Todo.ps1`](../src/tools/Todo.ps1):** Session task board tool (`Invoke-AgentTodo`).
 - **[`src/tools/AskUser.ps1`](../src/tools/AskUser.ps1):** Interactive user question and strict plan-approval tool (`Invoke-AgentAskUser`).
@@ -44,17 +61,34 @@ This design gives maintainers clean separation of concerns and fast unit testing
 - **[`src/context/Catalog.ps1`](../src/context/Catalog.ps1):** Discovery and slash-command expansion for `SKILL.md` skills and built-in/custom subagent roles (`Get-SkillsCatalog`, `Get-AgentRolesCatalog`).
 - **[`src/context/Templates.ps1`](../src/context/Templates.ps1):** Single-pass argument expansion for `.shellossus/prompts/*.md` (`Expand-TemplateArgs`) and explicit user `@file` attachment injection (`Expand-UserPrompt`).
 - **[`src/context/SessionTree.ps1`](../src/context/SessionTree.ps1):** Parent-linked conversation DAG (`id`, `parent_id`), valid tool-boundary checks (`Test-ValidConversationBoundary`), and branch context reconstruction (`Switch-SessionBranch`, `Build-BranchContextMessages`).
-- **[`src/context/Session.ps1`](../src/context/Session.ps1):** Atomic workspace-scoped JSONL persistence (`Save-AgentSession`), import/resume validation (`Invoke-SessionResume`), `/fork` (`Invoke-SessionFork`), and standalone themed HTML export (`Export-AgentSessionHtml`).
-- **[`src/context/Compaction.ps1`](../src/context/Compaction.ps1):** Token estimation, preflight context budgeting, constraint-preserving history summarization, and cumulative `<read-files>` / `<modified-files>` handoff entries (`Invoke-AgentCompact`).
+- [`src/context/SessionLock.ps1`](../src/context/SessionLock.ps1) — Revision checks, stale locks and exclusive writer ownership.
+- [`src/context/SessionStorage.ps1`](../src/context/SessionStorage.ps1) — Atomic session persistence, metadata and JSONL parsing.
+- [`src/context/Session.ps1`](../src/context/Session.ps1) — Workspace session selection, resume and fork.
+- [`src/context/SessionExport.ps1`](../src/context/SessionExport.ps1) — Standalone themed HTML export.
+- [`src/context/ContextBudget.ps1`](../src/context/ContextBudget.ps1) — Window settings and history token estimates.
+- [`src/context/CompactionHistory.ps1`](../src/context/CompactionHistory.ps1) — Valid compaction boundaries and cumulative file operations.
+- [`src/context/Compaction.ps1`](../src/context/Compaction.ps1) — Transcript batching, summary requests and creation of compaction entries.
 
 ### 5. Diagnostics & CLI Runtime (`src/Doctor.ps1`, `src/cli/`, `src/Cli.ps1`)
 - **[`src/Doctor.ps1`](../src/Doctor.ps1):** Non-mutating runtime, configuration, workspace, session-storage, and `GET /models` health diagnostics (`Get-AgentDoctorReport`, `Write-AgentDoctorReport`).
 - **[`src/cli/Install.ps1`](../src/cli/Install.ps1):** `$PROFILE` launcher installer (`Invoke-AgentProfileInstall`) with `Get-Command -All` shortcut conflict checks.
-- **[`src/cli/Http.ps1`](../src/cli/Http.ps1):** API message sanitization, pure-ASCII JSON escaping, JSONL event writer (`Write-AgentJsonEvent`), persistent reusable `http` worker queue (with one-shot fallback), transient retry/backoff loop, incremental O(delta) live SSE reader, and strict SSE response assembler (`ConvertFrom-AgentSseResponse`).
-- **[`src/cli/Turn.ps1`](../src/cli/Turn.ps1):** Core agent turn loop (`Invoke-AgentTurn`, `Invoke-AgentContinue`): preflight budget check, auto-compaction on context overflow, `finish_reason` and tool-batch validation, repetition loop-guard, scoped `AGENTS.md` gating, and tool dispatch.
-- **[`src/cli/Repl.ps1`](../src/cli/Repl.ps1):** Slash-command alias resolver (`Resolve-ReplCommandAlias`), status/tree/help/skills/agents cards, `/memory` parser, and interactive pickers (`/permission`, `/reasoning`, `/context`, `/model`, `/theme`).
-- **[`src/cli/Commands.ps1`](../src/cli/Commands.ps1):** Interactive REPL handlers for `/new`, `/todo`, `/name`, `/tree`, `/fork`, `/export`, `/import`, `/copy`, `/reload`, `/save`, `/undo`, `/compact`, `/sessions` / `/resume`, `/continue`, and `!` / `!!`.
-- **[`src/Cli.ps1`](../src/Cli.ps1):** Top-level entrypoint dispatching `-InternalWorker`, `-Version`, `-Install`, `-Setup`, `-Mascot`, `-Doctor`, `-Export`, single-shot `-Prompt`, and the interactive REPL loop wrapped in turn transactions.
+- [`src/cli/HttpRetry.ps1`](../src/cli/HttpRetry.ps1) — Transport defaults and Retry-After parsing.
+- [`src/cli/JsonEvents.ps1`](../src/cli/JsonEvents.ps1) — API message projection, ASCII escaping and JSONL events.
+- [`src/cli/SseParser.ps1`](../src/cli/SseParser.ps1) — Bounded JSON and SSE response parsing and final stream validation.
+- [`src/cli/LiveStream.ps1`](../src/cli/LiveStream.ps1) — Incremental SSE reads, terminal rendering and spinner wait loop.
+- [`src/cli/HttpWorker.ps1`](../src/cli/HttpWorker.ps1) — Private queue lifecycle and internal HTTP worker modes.
+- [`src/cli/Http.ps1`](../src/cli/Http.ps1) — Persistent and one-shot request dispatch and timeout handling.
+- [`src/cli/ToolLoop.ps1`](../src/cli/ToolLoop.ps1) — Canonical tool-call signatures for the repetition guard.
+- [`src/cli/TurnTransaction.ps1`](../src/cli/TurnTransaction.ps1) — Snapshots, undo frames, transaction lifecycle and recovery.
+- [`src/cli/RequestBudget.ps1`](../src/cli/RequestBudget.ps1) — Request serialization, preflight budgets and overflow recovery.
+- [`src/cli/Turn.ps1`](../src/cli/Turn.ps1) — Retry delays, outcome events, scoped rules and the model/tool loop.
+- [`src/cli/Repl.ps1`](../src/cli/Repl.ps1) — Aliases, status, tree, and interactive help.
+- [`src/cli/Help.ps1`](../src/cli/Help.ps1) — Standalone CLI reference, startup banner and catalog cards.
+- [`src/cli/Settings.ps1`](../src/cli/Settings.ps1) — Interactive memory, permissions, diagnostics, reasoning, context, model and theme.
+- [`src/cli/Commands.ps1`](../src/cli/Commands.ps1) — Session creation, branching, import, export, clipboard, reload and save.
+- [`src/cli/SessionCommands.ps1`](../src/cli/SessionCommands.ps1) — Undo, model switching, compaction, resume, continuation and operator commands.
+- [`src/cli/Startup.ps1`](../src/cli/Startup.ps1) — Worker and utility modes, setup wizard and configuration resolution.
+- [`src/Cli.ps1`](../src/Cli.ps1) — Workspace and session startup, one-shot prompts and interactive command loop.
 
 ---
 

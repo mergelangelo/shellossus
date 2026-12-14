@@ -10,7 +10,7 @@ Download `shellossus.ps1` from [GitHub Releases](https://github.com/mergelangelo
 ## Why `shellossus`?
 
 - **Runs Where Nothing Else Can:** Engineered natively for **Windows PowerShell 5.1**, PowerShell 7+, **`ConstrainedLanguage` mode**, AppLocker, and WDAC — with zero external binaries (`rg`, `fd`, `git`, `curl`) or PowerShell Gallery dependencies.
-- **Modular Engineering, Single-File Artifact:** Maintained across 36 focused modules in [`src/`](src/) for straightforward code review and bundled by [`build.ps1`](build.ps1) into one pure 7-bit ASCII script (`shellossus.ps1`) that parses identically regardless of BOM or system codepage — easy to deploy anywhere, with reproducible build verification (`build.ps1 -Check`) and release `SHA256SUMS.txt` checksums.
+- **Modular Engineering, Single-File Artifact:** Maintained across 70 focused modules in [`src/`](src/) for straightforward code review and bundled by [`build.ps1`](build.ps1) into one pure 7-bit ASCII script (`shellossus.ps1`) that parses identically regardless of BOM or system codepage — easy to deploy anywhere, with reproducible build verification (`build.ps1 -Check`) and release `SHA256SUMS.txt` checksums.
 - **Transactional & Fail-Closed by Design:** Starts in `Ask` mode by default, stages every edit, preserves file encodings/BOMs, verifies backups by byte hash, supports conflict-aware multi-step `/undo`, and rejects truncated responses or incomplete SSE streams before modifying state.
 - **Full Agent Depth, Zero Vendor Lock-In:** Combines 15 built-in tools, subagents (`single`, `parallel[]`, `pipeline[]`), DAG session branching (`/tree`, `/fork`), structured `/compact`, layered Markdown customization (`SOUL.md`, `AGENTS.md`, `MEMORY.md`, `SKILL.md`), a 24-bit TrueColor TUI, and headless JSONL streaming over standard `/v1/chat/completions`.
 
@@ -114,7 +114,8 @@ See [`docs/security.md`](docs/security.md) for the complete boundary matrix, wor
 ├── shellossus.ps1        # Generated locally by build.ps1 (git-ignored)
 ├── build.ps1             # Bundler & ASCII/LF sync verifier (.\build.ps1 [-Check])
 ├── src/
-│   ├── Config.ps1        # SHELLOSSUS_* config I/O, ACL privacy, path & secret guards
+│   ├── Config.ps1        # SHELLOSSUS_* configuration and ACL privacy
+│   ├── Paths.ps1         # Workspace and secret-file guards
 │   ├── Theme.ps1         # 9 TrueColor palettes and box-drawing glyphs
 │   ├── ui/               # Ansi framing/gauges, TUI Cards/diffs, Input/pickers, Markdown/tables
 │   ├── tools/            # Schemas, validation, ignore walk, files, search, shell, undo, web, memory, agents
@@ -150,7 +151,7 @@ Edit modular files under [`src/`](src/), regenerate `shellossus.ps1`, and run th
 | **[CLI, Configuration & Automation](docs/cli.md)** | All launch flags, `SHELLOSSUS_*` `.env` settings, REPL commands & aliases, `-Doctor`, `-Stream`, and `-Mode json` events |
 | **[Customization & Extensibility](docs/customization.md)** | System prompt stack, `AGENTS.md`, `SOUL.md`, `MEMORY.md`, `SKILL.md`, subagent roles, prompt templates, `@file`, and `!cmd` |
 | **[Security, Boundaries & Enterprise](docs/security.md)** | Permission modes, workspace vs. OS scope, staged writes & `/undo`, internal workers, resource limits, SHA-256/Authenticode signing, and Citrix/VDI/CLM notes |
-| **[Architecture & Build Pipeline](docs/architecture.md)** | Dual-distribution design, 36-module map, turn lifecycle, 15-tool reference, `smoke.ps1`, and opt-in `live-e2e.ps1` |
+| **[Architecture & Build Pipeline](docs/architecture.md)** | Dual-distribution design, 70-module map, turn lifecycle, 15-tool reference, `smoke.ps1`, and opt-in `live-e2e.ps1` |
 | **[Changelog](CHANGELOG.md)** | Version history and notable changes |
 | **[Project Constitution](CONSTITUTION.md)** | Core engineering invariants and non-negotiable design guarantees |
 | **[Security Policy](SECURITY.md)** | Vulnerability disclosure process and response targets |

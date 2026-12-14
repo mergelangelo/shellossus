@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Changed
+- Split transport, session, file, web and CLI logic into focused source modules while retaining one standalone script.
 - Smoke tests discover focused suites recursively, isolate each in a fresh process, and report pass/fail counts and timings. Use `-Filter` with a group, file, or relative path.
 - Source checkouts generate `shellossus.ps1` locally. The standalone script and its checksum are distributed through GitHub Releases.
 

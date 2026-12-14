@@ -24,7 +24,7 @@ All code paths must remain compatible with PowerShell **`ConstrainedLanguage`** 
 ## Article II — Modular Source, Single-Script Artifact, and Transport
 
 ### Section 1. Modular Source, Single-File Distribution
-1. All development takes place in modular source files under [`src/`](src/) (`Config.ps1`, `Theme.ps1`, `ui/*.ps1`, `tools/*.ps1`, `context/*.ps1`, `Doctor.ps1`, `cli/*.ps1`, `Cli.ps1`).
+1. All development takes place in modular source files under [`src/`](src/) (`Config.ps1`, `Paths.ps1`, `Theme.ps1`, `ui/*.ps1`, `tools/*.ps1`, `context/*.ps1`, `Doctor.ps1`, `cli/*.ps1`, `Cli.ps1`).
 2. The root `shellossus.ps1` file is the standalone distribution artifact assembled by [`build.ps1`](build.ps1). It is generated locally and in CI, excluded from version control, and distributed via GitHub Releases. It must never be edited by hand and must always stay in exact sync with `src/*.ps1` (`.\build.ps1 -Check`).
 
 ### Section 2. Pure ASCII Source Files
