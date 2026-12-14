@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- A failed move restores its destination before returning an error. Conflicts stop the turn and keep recovery backups.
 - JSON and streaming replies, tool arguments and session replay preserve ISO 8601 text exactly, including its original time zone offset and fractional precision.
 - Staged edits and overwrites preserve Unix file permissions, including executable scripts and owner-only files.
 - Quoted `@file` attachments now support paths with spaces, including `@"two words.txt"` and `"@two words.txt"`.

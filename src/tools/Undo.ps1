@@ -242,8 +242,8 @@ function Stop-AgentUndo {
     throw $message
 }
 
-function Invoke-AgentUndo {
-    param($State, $UndoEntry)
+function Undo-AgentFileOperations {
+    param($UndoEntry)
     if (-not $UndoEntry) { return }
     $writes = @($UndoEntry.writes)
     $isCaseInsensitiveFs = ($env:OS -eq 'Windows_NT') -or ($PSVersionTable.PSVersion.Major -ge 6 -and $IsMacOS)
@@ -333,6 +333,13 @@ function Invoke-AgentUndo {
         }
     }
     Clear-WorkspaceWalkCache
+}
+
+function Invoke-AgentUndo {
+    param($State, $UndoEntry)
+    if (-not $UndoEntry) { return }
+    Undo-AgentFileOperations -UndoEntry $UndoEntry
+    $writes = @($UndoEntry.writes)
     if ($UndoEntry -is [hashtable]) {
         if ($UndoEntry.ContainsKey('todos')) {
             $State.todos = @(Copy-SessionHashtableArray -Items $UndoEntry.todos)

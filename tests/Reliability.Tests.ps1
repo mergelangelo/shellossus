@@ -19,6 +19,72 @@ $script:AgentPermission = 'AutoEdit'
 $testBackups = @()
 $testProcesses = @()
 try {
+    # MoveFailureAfterDestinationReplace: a failed remove must not commit an overwrite.
+    & {
+        $moveRoot = Join-Path $workspacePath 'failed-move'
+        New-Item -ItemType Directory -Path $moveRoot | Out-Null
+        $probe = @{ src = (Join-Path $moveRoot 'src.txt'); dst = (Join-Path $moveRoot 'dst.txt') }
+        function Remove-Item {
+            [CmdletBinding()]
+            param([string]$LiteralPath, [switch]$Force, [switch]$Recurse)
+            if ($LiteralPath -eq $probe.src) {
+                if ($probe.conflict) { Set-AgentUtf8Content -LiteralPath $probe.dst -Value 'MANUAL' }
+                throw 'Simulated source removal failure'
+            }
+            Microsoft.PowerShell.Management\Remove-Item @PSBoundParameters
+        }
+        function Invoke-WebRequest {
+            param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+            $payload = $Body | ConvertFrom-Json
+            $fn = if ($probe.delegate -and $payload.messages[-1].content -eq 'Move.') {
+                @{ name = 'run_agent'; arguments = '{"prompt":"Move child."}' }
+            }
+            elseif ($payload.messages[-1].role -eq 'user') {
+                @{ name = 'move_file'; arguments = (@{ source = 'src.txt'; destination = $probe.target; overwrite = $true } | ConvertTo-Json -Compress) }
+            }
+            $choice = if ($fn) {
+                @{ finish_reason = 'tool_calls'; message = @{ tool_calls = @(@{ id = 'move'; type = 'function'; function = $fn }) } }
+            }
+            else { @{ finish_reason = 'stop'; message = @{ content = 'Done.' } } }
+            @{ choices = @($choice) } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $OutFile -Encoding Ascii
+        }
+        function Write-Host {
+            param($Object)
+            $event = [string]$Object | ConvertFrom-Json
+            if ($event.type -eq 'turn_end') { $probe.ends += $event }
+            if ($event.type -eq 'tool_execution_end') { $probe.result = $event.result | ConvertFrom-Json }
+        }
+        foreach ($variant in 'overwrite','create','conflict','child') {
+            $probe.target = if ($variant -eq 'create') { 'nested/out.txt' } else { 'dst.txt' }
+            $probe.ends = @()
+            $probe.conflict = $variant -in @('conflict','child')
+            $probe.delegate = $variant -eq 'child'
+            Set-AgentUtf8Content -LiteralPath $probe.src -Value 'SOURCE'
+            Set-AgentUtf8Content -LiteralPath $probe.dst -Value 'DESTINATION'
+            $failed = $false
+            try {
+                & "$PSScriptRoot\..\shellossus.ps1" -Workspace $moveRoot -ConfigPath $script:AgentConfigPath -NoSession -Mode json -Permission AutoEdit -BaseUrl 'http://127.0.0.1/v1' -Model 'test' -Prompt 'Move.'
+            }
+            catch { $failed = $true }
+            Assert-True ($probe.ends.Count -eq 1 -and (Get-Content -LiteralPath $probe.src -Raw) -ceq 'SOURCE') "Move lost source or final status ($variant)"
+            $end = $probe.ends[0]
+            $dst = Get-Content -LiteralPath $probe.dst -Raw
+            if ($probe.conflict) {
+                Assert-True ($failed -and $dst -ceq 'MANUAL' -and $end.status -eq 'error' -and $end.recovery_manifest) "Move lost manual changes or recovery info ($variant)"
+                $manifest = Get-Content -LiteralPath $end.recovery_manifest -Raw | ConvertFrom-Json
+                $backup = $manifest.operations[0].backup
+                Assert-True ((Get-Content -LiteralPath $backup -Raw) -ceq 'DESTINATION') 'Recovery backup missing'
+                foreach ($op in $manifest.operations) {
+                    if ($op.backup) { Microsoft.PowerShell.Management\Remove-Item -LiteralPath $op.backup -Force }
+                }
+            }
+            else {
+                Assert-True ($probe.result.error -like '*source removal failure*' -and -not $failed) 'Move did not return recoverable error'
+                Assert-True ($dst -ceq 'DESTINATION' -and -not (Test-Path -LiteralPath (Join-Path $moveRoot 'nested'))) 'Failed move left destination changed'
+            }
+        }
+    }
+
     & {
         $root = Join-Path $workspacePath 'launch-flags'
         $localContext = Join-Path $root '.shellossus'

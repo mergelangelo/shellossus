@@ -292,6 +292,7 @@ function Invoke-AgentSubagent {
             }
             catch {
                 $written = Get-CurrentTurnWritePathsSince -StartCount $writeStart
+                if ($script:CurrentTurnWrites.rollback_required -contains $true) { throw }
                 $stepRes = New-SubagentErrorResult -Role $rName -Context $stepCtx -Message $_.Exception.Message -Permission $script:AgentPermission -ModifiedFiles $written
             }
             $stepResults += $stepRes

@@ -613,6 +613,7 @@ function Invoke-AgentMoveFile {
     $srcBackupRecorded = $false
     $dstBackupRecorded = $false
     $createdDirs = @()
+    $priorWrites = @($script:CurrentTurnWrites)
     $dstCommitted = $false
     try {
         $srcPath = Resolve-AgentPath -Root $Root -RelativePath $srcRel
@@ -690,11 +691,14 @@ function Invoke-AgentMoveFile {
             }
         }
         if ((Read-AgentUndoContent -Path $dstPath -Hash) -cne $srcBeforeHash) {
-            $srcBackupRecorded = $true
-            throw ('Moved file verification failed (backup kept at ' + $srcBackup.FullName + ').')
+            throw 'Moved file verification failed.'
         }
 
-        Remove-Item -LiteralPath $srcPath -Force -ErrorAction Stop
+        $srcPath = Resolve-AgentPath -Root $Root -RelativePath $srcRel
+        if ((Read-AgentUndoContent -Path $srcPath -Hash) -cne $srcBeforeHash) {
+            throw 'Source file changed before deletion.'
+        }
+        # Journal before deletion so even a provider error after unlink is recoverable.
         $script:CurrentTurnWrites += @{
             action = 'deleted'
             root = $Root
@@ -707,9 +711,33 @@ function Invoke-AgentMoveFile {
             after_hash = $null
         }
         $srcBackupRecorded = $true
+        Remove-Item -LiteralPath $srcPath -Force -ErrorAction Stop
         if ($null -ne (Get-Item -LiteralPath $srcPath -Force -ErrorAction SilentlyContinue)) {
-            throw ('Source cleanup failed after move (backup kept at ' + $srcBackup.FullName + ').')
+            throw 'Source cleanup failed after move.'
         }
+    }
+    catch {
+        if ($dstCommitted) {
+            $partial = @($script:CurrentTurnWrites | Select-Object -Skip $priorWrites.Count)
+            try {
+                # A locked source may still exist. Do not write to it just to restore identical bytes.
+                if ($srcBackupRecorded) {
+                    Assert-AgentUndoPath -Write $partial[-1]
+                    if ((Read-AgentUndoContent -Path $srcPath -Hash) -ceq $srcBeforeHash) {
+                        $partial[-1].undone = $true
+                    }
+                }
+                Undo-AgentFileOperations -UndoEntry @{ writes = $partial }
+            }
+            catch {
+                Protect-AgentTurnBackups -Writes $partial
+                foreach ($entry in $partial) { $entry.rollback_required = $true }
+                throw
+            }
+            $script:CurrentTurnWrites = $priorWrites
+            Clear-AgentUndoBackups -Writes $partial
+        }
+        throw
     }
     finally {
         Clear-WorkspaceWalkCache

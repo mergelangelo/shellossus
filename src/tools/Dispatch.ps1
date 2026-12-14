@@ -51,6 +51,8 @@ function Invoke-AgentTool {
         return (Invoke-AgentReadFile -Path $path -Item $item -Arguments $arguments -ToolStart $toolStart)
     }
     catch {
+        # A failed local rollback must escape every dispatcher, including run_agent.
+        if ($script:CurrentTurnWrites.rollback_required -contains $true) { throw }
         Write-ToolCallCard -Name $cardName -Target $cardTarget -Status 'error' -Summary $_.Exception.Message
         $errPayload = @{ error = $_.Exception.Message }
         if ($name -eq 'run_agent') {

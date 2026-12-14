@@ -57,6 +57,7 @@ Set the permission mode at launch (`-Permission <Mode>`) or switch at any time d
 - **Atomic Session Locking & Stale-Lock Recovery:** `Save-AgentSession` acquires an exclusive `.lock` file recording writer PID, process start ticks, host, and UTC timestamp. Stale locks from crashed processes (dead local PID, PID reuse, or aged unreadable/foreign locks) are reclaimed via atomic rename without touching active locks, directories, or reparse points.
 
 ### Conflict-Aware `/undo` & Automatic Rollback
+- If a move fails after replacing its destination, the tool immediately reverses its own changes. If a conflict prevents that, the turn stops and normal rollback and recovery reporting apply.
 - **Turn Journal Scope:** Every turn records `write_file`, `edit_file`, `delete_file`, `move_file`, and `memory` tool operations (including in-process subagent writes) alongside conversation and `todo` task-board snapshots. Shell commands, manual `/memory` commands, settings changes, session exports, and network calls are outside the journal.
 - **Reverse-Chain Preflight:** Before `/undo` or turn-failure rollback modifies any file, `shellossus` validates the entire reverse sequence of operations and byte-hash backups (including repeated edits to the same file within one turn) and re-verifies workspace/reparse boundaries.
 - **Manual-Edit Conflict Detection:** If a file on disk was modified externally after the agent's write, `/undo` aborts before overwriting user changes and preserves all backup files so conflicts can be inspected and retried.
