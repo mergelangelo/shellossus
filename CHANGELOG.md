@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- An opt-in 30-case benchmark measures file editing accuracy, model steps, tool calls, reported tokens and elapsed time.
+
 ### Changed
 - Model requests omit duplicate `find_files` listings. Saved sessions and JSONL retain both fields.
 - Split transport, session, file, web and CLI logic into focused source modules while retaining one standalone script.

@@ -156,6 +156,17 @@ For `find_files`, offsets count eligible files and directories in traversal orde
 
 CI ([`.github/workflows/check.yml`](../.github/workflows/check.yml)) runs `tests/smoke.ps1` on Windows PowerShell 5.1 (`windows-latest`) and PowerShell 7 (`pwsh`) across Windows, Linux, and macOS.
 
+### Editing benchmark
+
+[`tests/benchmark.ps1`](../tests/benchmark.ps1) lists 30 small editing tasks by default. To send them to a provider, configure `SHELLOSSUS_API_KEY` and explicitly opt in. Each case uses a fresh temporary workspace and up to ten model steps. Only file tools are enabled. Generated code is never executed. Live runs may incur charges.
+
+```powershell
+.\tests\benchmark.ps1 -ListScenarios
+.\tests\benchmark.ps1 -Live -Gateway https://api.example.com/v1 -ModelId your-model-id -CaseId inclusive | ConvertTo-Json -Depth 6
+```
+
+Omit `-CaseId` to run the full set. A pass requires a completed turn and the exact expected files and text, normalizing CRLF and an optional final newline. The report includes pass rate, per-case elapsed time, steps, tool calls, tool errors and provider-reported tokens (null if unavailable). Equivalent implementations can score differently. Smoke tests check scoring with mock HTTP only.
+
 ### Opt-In Live Gateway Validation (`tests/live-e2e.ps1`)
 For manual pre-release validation against a real OpenAI-compatible API endpoint (excluded from `smoke.ps1` and CI), run [`tests/live-e2e.ps1`](../tests/live-e2e.ps1) with `-BaseUrl`, `-Model`, and `$env:SHELLOSSUS_API_KEY` (or `-ConfigPath`):
 
