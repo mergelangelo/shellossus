@@ -95,7 +95,7 @@ In-process and worker-process subagents receive the **strict intersection** of t
 
 ## Resource Limits
 
-Before running any tool from a model response, Shellossus checks the entire batch for unique call IDs, supported tools, argument sizes, and valid JSON objects. It normalizes supported aliases and checks required fields, types, and tool-specific argument rules. One invalid call rejects the response before any tool in that batch runs. Permission checks, file access checks, and user confirmations still apply to each call at execution time.
+Before running any tool from a model response, Shellossus checks the entire batch for unique call IDs, supported tools, argument sizes, and valid JSON objects. It normalizes supported aliases and checks required fields, types, numeric ranges, command and pattern lengths, and tool-specific argument rules. One invalid call rejects the response before any tool in that batch runs. Permission checks, file access checks, and user confirmations still apply to each call at execution time.
 
 | Guardrail | Limit | Behavior When Reached |
 | :--- | :--- | :--- |

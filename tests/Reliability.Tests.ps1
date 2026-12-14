@@ -576,6 +576,9 @@ try {
             $invalidArgs = @{ id = 'bad-args'; type = 'function'; function = @{ name = 'read_file'; arguments = '{"path":false}' } }
             $cases = @(
                 @{ calls = @($write, $write); error = '*unique nonempty string ID*' },
+                @{ calls = @($write, @{ id = 'bad-range'; type = 'function'; function = @{ name = 'read_file'; arguments = '{"filePath":"batch-write.txt","max_lines":301}' } }); error = '*Call 2*max_lines*' },
+                @{ calls = @($write, @{ id = 'bad-offset'; type = 'function'; function = @{ name = 'find_files'; arguments = '{"path":".","pattern":"*","file_offset":2147483648}' } }); error = '*Call 2*file_offset*' },
+                @{ calls = @($write, @{ id = 'bad-timeout'; type = 'function'; function = @{ name = 'run_command'; arguments = '{"command":"Get-Date","timeout_sec":0}' } }); error = '*Call 2*timeout_sec*' },
                 @{ calls = @($write, @{ id = '  '; type = 'function'; function = $read.function }); error = '*unique nonempty string ID*' },
                 @{ calls = @($write, @{ id = 42; type = 'function'; function = $read.function }); error = '*unique nonempty string ID*' },
                 @{ calls = @($write, @($read)); error = '*unique nonempty string ID*' },

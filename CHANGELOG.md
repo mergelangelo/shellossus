@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Out-of-range tool arguments and oversized commands or search patterns reject the entire batch before execution.
 - Updating MEMORY.md preserves UTF-8 or BOM-marked UTF-16 and the existing newline style.
 - Edits and overwrites reject encoded files above 1 MiB before replacing the original.
 - Edits spanning the start of a line now consume the entire CRLF pair without leaving a stray carriage return.

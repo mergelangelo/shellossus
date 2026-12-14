@@ -314,9 +314,28 @@ function Test-AgentToolArguments {
             if (($val -isnot [int] -and $val -isnot [long]) -or ($val -is [bool])) {
                 throw "Argument '$p' must be an integer."
             }
+            $rule = $schema.properties[$p]
+            if ($val -lt $rule.minimum -or $val -gt $rule.maximum) {
+                throw "$p must be between $($rule.minimum) and $($rule.maximum)."
+            }
         }
         elseif ($expectedType -eq 'array') {
             if ($val -isnot [array]) { throw "Argument '$p' must be an array." }
+        }
+    }
+    if ($Name -eq 'run_command') {
+        if (-not $Arguments.command.Trim()) { throw 'command must be a nonempty string.' }
+        if ($Arguments.command.Length -gt 8000) { throw 'Command is too long.' }
+    }
+    if ($Name -eq 'find_files') {
+        if (-not $Arguments.pattern.Trim()) { throw 'pattern must be a nonempty string.' }
+        if ($Arguments.pattern.Trim().Length -gt 4096) { throw 'Glob pattern exceeds 4096 characters.' }
+    }
+    if ($Name -eq 'grep_files') {
+        if (-not $Arguments.pattern) { throw 'pattern must be a nonempty string.' }
+        if ($Arguments.pattern.Length -gt 4096) { throw 'Search pattern exceeds 4096 characters.' }
+        foreach ($field in 'include','glob') {
+            if ($Arguments.$field -and $Arguments.$field.Trim().Length -gt 4096) { throw 'Glob pattern exceeds 4096 characters.' }
         }
     }
     $extraName = [string]$schema['extra']

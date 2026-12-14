@@ -11,7 +11,7 @@ function Get-AgentToolSpecifications {
             required = @('path')
             properties = @{
                 path = @{ type = 'string'; description = 'Workspace-relative path; . means the root.' }
-                limit = @{ type = 'integer'; description = 'Optional maximum number of entries to return (1..500, default 200).' }
+                limit = @{ type = 'integer'; minimum = 1; maximum = 500; description = 'Optional maximum number of entries to return (1..500, default 200).' }
             }
         },
         @{
@@ -20,11 +20,11 @@ function Get-AgentToolSpecifications {
             required = @('path')
             properties = @{
                 path = @{ type = 'string'; description = 'Workspace-relative path; . means the root.' }
-                start_line = @{ type = 'integer'; description = 'Optional 1-based first line to read (default 1).' }
-                max_lines = @{ type = 'integer'; description = 'Optional maximum number of lines to read (1..300, default 300).' }
-                start_char = @{ type = 'integer'; description = 'Optional 1-based character offset within start_line for reading long lines (default 1).' }
-                offset = @{ type = 'integer'; description = 'Optional alias for start_line (1-based line offset).' }
-                limit = @{ type = 'integer'; description = 'Optional alias for max_lines (1..300).' }
+                start_line = @{ type = 'integer'; minimum = 1; maximum = 2147483647; description = 'Optional 1-based first line to read (default 1).' }
+                max_lines = @{ type = 'integer'; minimum = 1; maximum = 300; description = 'Optional maximum number of lines to read (1..300, default 300).' }
+                start_char = @{ type = 'integer'; minimum = 1; maximum = 2147483647; description = 'Optional 1-based character offset within start_line for reading long lines (default 1).' }
+                offset = @{ type = 'integer'; minimum = 1; maximum = 2147483647; description = 'Optional alias for start_line (1-based line offset).' }
+                limit = @{ type = 'integer'; minimum = 1; maximum = 300; description = 'Optional alias for max_lines (1..300).' }
             }
         },
         @{
@@ -34,8 +34,8 @@ function Get-AgentToolSpecifications {
             properties = @{
                 path = @{ type = 'string'; description = 'Workspace-relative directory path; . means the root.' }
                 pattern = @{ type = 'string'; description = 'File name or relative path wildcard pattern, e.g. *.sql or src/*.ps1.' }
-                limit = @{ type = 'integer'; description = 'Optional maximum number of results (1..1000, default 200).' }
-                file_offset = @{ type = 'integer'; description = 'Resume at next_file_offset with the same path and pattern (default 0).' }
+                limit = @{ type = 'integer'; minimum = 1; maximum = 1000; description = 'Optional maximum number of results (1..1000, default 200).' }
+                file_offset = @{ type = 'integer'; minimum = 0; maximum = 2147483647; description = 'Resume at next_file_offset with the same path and pattern (default 0).' }
             }
         },
         @{
@@ -49,10 +49,10 @@ function Get-AgentToolSpecifications {
                 case_sensitive = @{ type = 'boolean'; description = 'Set true for case-sensitive matching.' }
                 include = @{ type = 'string'; description = 'Optional file name wildcard filter, e.g. *.sql or *.ps1.' }
                 glob = @{ type = 'string'; description = 'Optional alias for include wildcard filter.' }
-                context_lines = @{ type = 'integer'; description = 'Optional surrounding context lines (0..5).' }
-                limit = @{ type = 'integer'; description = 'Optional maximum number of matches to return (1..500, default 100).' }
-                file_offset = @{ type = 'integer'; description = 'Optional 0-based file offset. To continue, use next_file_offset together with next_start_line from the previous result (default 0).' }
-                start_line = @{ type = 'integer'; description = 'Optional 1-based first matching line to include in the file at file_offset; later files start at line 1 (default 1).' }
+                context_lines = @{ type = 'integer'; minimum = 0; maximum = 5; description = 'Optional surrounding context lines (0..5).' }
+                limit = @{ type = 'integer'; minimum = 1; maximum = 500; description = 'Optional maximum number of matches to return (1..500, default 100).' }
+                file_offset = @{ type = 'integer'; minimum = 0; maximum = 2147483647; description = 'Optional 0-based file offset. To continue, use next_file_offset together with next_start_line from the previous result (default 0).' }
+                start_line = @{ type = 'integer'; minimum = 1; maximum = 2147483647; description = 'Optional 1-based first matching line to include in the file at file_offset; later files start at line 1 (default 1).' }
             }
         },
         @{
@@ -61,7 +61,7 @@ function Get-AgentToolSpecifications {
             required = @('url')
             properties = @{
                 url = @{ type = 'string'; description = 'HTTP or HTTPS URL to fetch.' }
-                max_chars = @{ type = 'integer'; description = 'Optional maximum characters to return (500..50000, default 20000).' }
+                max_chars = @{ type = 'integer'; minimum = 500; maximum = 50000; description = 'Optional maximum characters to return (500..50000, default 20000).' }
                 raw = @{ type = 'boolean'; description = 'Optional: set true to return raw HTML without tag stripping.' }
             }
         },
@@ -71,7 +71,7 @@ function Get-AgentToolSpecifications {
             required = @('query')
             properties = @{
                 query = @{ type = 'string'; description = 'Search query text.' }
-                limit = @{ type = 'integer'; description = 'Optional maximum number of results (1..20, default 8).' }
+                limit = @{ type = 'integer'; minimum = 1; maximum = 20; description = 'Optional maximum number of results (1..20, default 8).' }
             }
         },
         @{
@@ -205,7 +205,7 @@ function Get-AgentToolSpecifications {
             required = @('command')
             properties = @{
                 command = @{ type = 'string'; description = 'PowerShell command to execute.' }
-                timeout_sec = @{ type = 'integer'; description = 'Optional timeout in seconds (1..600, default 60).' }
+                timeout_sec = @{ type = 'integer'; minimum = 1; maximum = 600; description = 'Optional timeout in seconds (1..600, default 60).' }
             }
         },
         @{
@@ -217,7 +217,7 @@ function Get-AgentToolSpecifications {
                 role = @{ type = 'string'; description = 'Optional subagent role: recon (ReadOnly search), audit (ReadOnly review), craft (inherits permission), or custom role name.' }
                 prompt = @{ type = 'string'; description = 'Single-task instruction for the subagent (mutually exclusive with parallel and pipeline).' }
                 context = @{ type = 'string'; description = 'Optional context mode for single/pipeline tasks: clean (default, fresh context) or fork (clones parent conversation history).' }
-                max_steps = @{ type = 'integer'; description = 'Optional step budget per subagent run (1..50, default 15).' }
+                max_steps = @{ type = 'integer'; minimum = 1; maximum = 50; description = 'Optional step budget per subagent run (1..50, default 15).' }
                 parallel = @{
                     type = 'array'
                     description = 'Concurrent ReadOnly fan-out tasks (1..8 items of {role, prompt}).'

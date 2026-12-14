@@ -3047,6 +3047,15 @@ $subRes = @(Invoke-ParallelSubagentProcesses -Root $WorkspacePath -Tasks @(@{ ro
                 ) -join "`n")
             },
             @{
+                Name = 'second_call_out_of_range'
+                Like = '*Call 2*max_lines*'
+                Body = (@(
+                    'data: {"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"write","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"sse-must-never-exist.txt\",\"content\":\"first\"}"}},{"index":1,"id":"read","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a\",\"max_lines\":301}"}}]},"finish_reason":"tool_calls"}]}',
+                    '',
+                    'data: [DONE]'
+                ) -join "`n")
+            },
+            @{
                 Name = 'missing_done'
                 Like = '*Incomplete SSE stream*'
                 Body = (@(
