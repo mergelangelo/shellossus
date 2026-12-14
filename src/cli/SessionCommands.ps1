@@ -19,22 +19,37 @@ function Test-UndoDropsLaterShellMessage {
 }
 
 function Invoke-ReplUndoCommand {
-    param($State, [string]$SessionFile = '', [string]$RootPath, [string]$Model = '', [AllowEmptyCollection()][array]$UndoStack = @())
+    param($State, [string]$SessionFile = '', [string]$RootPath, [string]$Model = '', [AllowEmptyCollection()][array]$UndoStack = @(), [string]$Count = '1')
     if ($UndoStack.Count -eq 0) {
         Write-Host ($script:Gm.Grey1 + '  Nothing to undo.' + $script:Gm.Reset)
         return @{ state = $State; undo_stack = @() }
     }
-    $lastUndo = $UndoStack[$UndoStack.Count - 1]
+    if ($Count -notmatch '^[1-9][0-9]?$' -or [int]$Count -gt $UndoStack.Count) {
+        Write-Host "  Usage: /undo [1..$($UndoStack.Count)]"
+        return @{ state = $State; undo_stack = @($UndoStack) }
+    }
+    $start = $UndoStack.Count - [int]$Count
+    $lastUndo = $UndoStack[$start]
+    if ([int]$Count -gt 1) {
+        # The earliest snapshot owns the conversation. Share write records with
+        # their frames so partial I/O failures remain recoverable on retry.
+        $lastUndo = @{} + $lastUndo
+        $lastUndo.require_latest = $true
+        $lastUndo.writes = @(for ($i = $start; $i -lt $UndoStack.Count; $i++) {
+            foreach ($write in $UndoStack[$i].writes) { $write }
+        })
+    }
     $dropsLaterShell = Test-UndoDropsLaterShellMessage -State $State -UndoEntry $lastUndo
     try {
         Invoke-AgentUndo -State $State -UndoEntry $lastUndo
         Restore-AgentTurnPermission -Frame $lastUndo -State $State
-        if ($UndoStack.Count -eq 1) { $UndoStack = @() }
-        else { $UndoStack = @($UndoStack[0..($UndoStack.Count - 2)]) }
+        if ($start -eq 0) { $UndoStack = @() }
+        else { $UndoStack = @($UndoStack[0..($start - 1)]) }
         if ($dropsLaterShell) {
             Write-Host ($script:Gm.Yellow + '  Warning: a later shell message is dropped from the transcript. The shell effect is not undone.' + $script:Gm.Reset)
         }
-        Write-Host ($script:Gm.Green + '  Reverted last turn and restored tracked changes.' + $script:Gm.Reset)
+        $label = if ([int]$Count -eq 1) { 'last turn' } else { "$Count turns" }
+        Write-Host ($script:Gm.Green + "  Reverted $label and restored tracked changes." + $script:Gm.Reset)
         Save-AgentSession -SessionFile $SessionFile -State $State -Workspace $RootPath -Model $Model
     }
     catch {

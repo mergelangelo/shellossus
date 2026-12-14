@@ -6,7 +6,7 @@ function Resolve-ReplCommandAlias {
     $t = $InputText.Trim()
     if ($t -eq '?' -or $t -eq '/?' -or $t -eq '/h') { return '/help' }
     if ($t -eq '/q') { return '/exit' }
-    if ($t -eq '/u') { return '/undo' }
+    if ($t -match '^/u(?:\s+(.+))?$') { return $(if ($Matches[1]) { '/undo ' + $Matches[1] } else { '/undo' }) }
     if ($t -eq '/s') { return '/status' }
     if ($t -match '^/(?:p|perm)(?:\s+(.+))?$') {
         return $(if ($Matches[1]) { '/permission ' + $Matches[1] } else { '/permission' })
@@ -112,7 +112,7 @@ function Format-TuiHelpCard {
         ($script:Gm.Aqua + '  /usage                       ' + $script:Gm.Fg + 'Show reported session token totals' + $script:Gm.Reset),
         ($script:Gm.Aqua + '  /changes                     ' + $script:Gm.Fg + 'List files changed in retained turns' + $script:Gm.Reset),
         ($script:Gm.Aqua + '  /diff [all]                  ' + $script:Gm.Fg + 'Preview last turn or all retained changes' + $script:Gm.Reset),
-        ($script:Gm.Aqua + '  /undo (/u)                   ' + $script:Gm.Fg + 'Revert last turn and its file changes' + $script:Gm.Reset),
+        ($script:Gm.Aqua + '  /undo [N] (/u)               ' + $script:Gm.Fg + 'Revert the last N turns (default 1)' + $script:Gm.Reset),
         ($script:Gm.Aqua + '  /retry                       ' + $script:Gm.Fg + 'Retry the last failed user request' + $script:Gm.Reset),
         ($script:Gm.Aqua + '  /continue [steps]            ' + $script:Gm.Fg + 'Continue after step limit or last reply' + $script:Gm.Reset),
         ($script:Gm.Aqua + '  /compact (/c) [focus]        ' + $script:Gm.Fg + 'Summarize older turns into a handoff' + $script:Gm.Reset),

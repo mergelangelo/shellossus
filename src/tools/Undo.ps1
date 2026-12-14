@@ -213,12 +213,12 @@ function Assert-AgentUndoBackup {
 }
 
 function Assert-AgentUndoContent {
-    param($Write)
+    param($Write, [switch]$RequireLatest)
     $useHash = [bool]($Write.after_hash -or $Write.before_hash)
     $before = if ($useHash) { $Write.before_hash } else { $Write.before_content }
     $after = if ($useHash) { $Write.after_hash } else { $Write.after_content }
     $current = Read-AgentUndoContent -Path $Write.full_path -Hash:$useHash
-    if ($current -cne $after -and $current -cne $before) {
+    if ($current -cne $after -and ($RequireLatest -or $current -cne $before)) {
         throw "File $($Write.rel_path) changed after the agent operation. Refusing to overwrite manual changes."
     }
 }
@@ -271,7 +271,7 @@ function Undo-AgentFileOperations {
                     throw "Undo chain mismatch for $($w.rel_path)."
                 }
             }
-            else { Assert-AgentUndoContent -Write $w }
+            else { Assert-AgentUndoContent -Write $w -RequireLatest:([bool]$UndoEntry.require_latest) }
             $expectedByPath[$fullKey] = $w
         }
         catch {
@@ -285,7 +285,7 @@ function Undo-AgentFileOperations {
         if (-not $w -or $w.undone) { continue }
         try {
             Assert-AgentUndoPath -Write $w
-            Assert-AgentUndoContent -Write $w
+            Assert-AgentUndoContent -Write $w -RequireLatest:([bool]$UndoEntry.require_latest)
             if ($w.action -in @('modified', 'deleted')) {
                 Assert-AgentUndoBackup -Write $w
                 $restoreParent = Split-Path -Path $w.full_path -Parent
