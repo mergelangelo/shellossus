@@ -326,6 +326,30 @@ function Set-AgentTurnOutcome {
     }
 }
 
+function Test-ScopedInstructionsDelivered {
+    param([string]$Instructions, [string[]]$PriorToolContents)
+    # The active leaf's ancestors arrive newest first. Only the most recent
+    # delivery for each directory matters, even if an old rule was reinstated.
+    $pending = @($Instructions -split "`n`n(?=Instructions for files under )")
+    foreach ($content in $PriorToolContents) {
+        if (-not $content.Contains('instructions_required')) { continue }
+        try { $notice = ConvertFrom-AgentJson -Json $content }
+        catch { continue }
+        if ($notice.status -ne 'instructions_required' -or $notice.instructions -isnot [string]) { continue }
+        foreach ($block in @($notice.instructions -split "`n`n(?=Instructions for files under )")) {
+            $heading = ($block -split "`n", 2)[0]
+            foreach ($wanted in $pending) {
+                if (($wanted -split "`n", 2)[0] -cne $heading) { continue }
+                if (-not $wanted.Equals($block, [StringComparison]::Ordinal)) { return $false }
+                $pending = @($pending | Where-Object { $_ -cne $wanted })
+                break
+            }
+        }
+        if ($pending.Count -eq 0) { return $true }
+    }
+    return $false
+}
+
 function Invoke-AgentTurn {
     param($State, [string]$Endpoint, [string]$ModelId, [string]$ApiKey, [string]$Root, [int]$Steps = 50, [int]$MaxRepeatCalls = 0, [hashtable]$Transaction = $null)
     if (-not (Test-ValidConversationBoundary -Messages $State.messages)) {
@@ -349,10 +373,6 @@ function Invoke-AgentTurn {
     $turnToolCalls = 0
     $turnPayloadBytes = 0
     $toolCallCounts = @{}
-    if ($null -eq $State.scoped_instr_cache -or $State.scoped_instr_cache -isnot [hashtable]) {
-        $State.scoped_instr_cache = @{}
-    }
-    $scopedInstrCache = $State.scoped_instr_cache
     try {
     for ($step = 0; $step -lt $Steps; $step++) {
         $capSync = Sync-AgentCapabilities -State $State -Root $Root
@@ -543,7 +563,6 @@ function Invoke-AgentTurn {
         $loopAborted = $false
         $ranSubagent = $false
         # Only instructions visible before this model response count as received.
-        $scopedMessages = @($State.messages)
         $scopedTreeToolContents = @()
         if ($State.tree_entries -and $State.leaf_id) {
             $byId = @{}
@@ -565,8 +584,6 @@ function Invoke-AgentTurn {
                 }
             }
         }
-        $priorFileOps = Get-CompactionFileOperations -Messages $scopedMessages
-        $priorScopedPaths = @($priorFileOps.read_files) + @($priorFileOps.modified_files)
         foreach ($call in $message.tool_calls) {
             $canonToolName = Resolve-ToolCanonicalName -Name ([string]$call.function.name)
             $sig = Get-ToolCallSignature -Call $call -Epoch $mutationEpoch
@@ -656,33 +673,7 @@ function Invoke-AgentTurn {
                         $instructions = $instrBlocks -join "`n`n"
                         if ($instructions) {
                             $notice = (@{ status = 'instructions_required'; instructions = $instructions; message = 'Apply these scoped AGENTS.md instructions, then retry the file tool call.' } | ConvertTo-Json -Compress)
-                            $seen = $false
-                            foreach ($prior in $scopedMessages) {
-                                if ($prior.role -eq 'tool' -and [string]$prior.content -ceq $notice) { $seen = $true; break }
-                            }
-                            if (-not $seen) {
-                                foreach ($priorToolText in $scopedTreeToolContents) {
-                                    if ([string]$priorToolText -ceq $notice) { $seen = $true; break }
-                                }
-                            }
-                            if (-not $seen) {
-                                foreach ($priorPath in $priorScopedPaths) {
-                                    if (-not $priorPath) { continue }
-                                    try {
-                                        $priorKey = [string]$priorPath
-                                        if (-not $scopedInstrCache.ContainsKey($priorKey)) {
-                                            $scopedInstrCache[$priorKey] = Get-ScopedAgentInstructions -Root $Root -TargetPath $priorKey -AllowRegisteredSkill
-                                        }
-                                        $priorInstr = $scopedInstrCache[$priorKey]
-                                        if ($priorInstr -and ($priorInstr -ceq $instructions -or $priorInstr.Contains($instructions))) {
-                                            $seen = $true
-                                            break
-                                        }
-                                    }
-                                    catch {}
-                                }
-                            }
-                            if (-not $seen) {
+                            if (-not (Test-ScopedInstructionsDelivered -Instructions $instructions -PriorToolContents $scopedTreeToolContents)) {
                                 $output = $notice
                                 $toolCallCounts[$sig] = $prevCount
                             }
@@ -708,7 +699,6 @@ function Invoke-AgentTurn {
                     $parsedOut = $output | ConvertFrom-Json -ErrorAction Stop
                     if ($parsedOut.status -in @('written', 'deleted', 'moved', 'executed', 'timed_out')) {
                         $mutationEpoch++
-                        $scopedInstrCache.Clear()
                     }
                 }
                 catch {}
@@ -719,7 +709,6 @@ function Invoke-AgentTurn {
                     $parsedOut = $output | ConvertFrom-Json -ErrorAction Stop
                     if ($parsedOut.modified_files -and @($parsedOut.modified_files).Count -gt 0) {
                         $mutationEpoch++
-                        $scopedInstrCache.Clear()
                     }
                 }
                 catch {}

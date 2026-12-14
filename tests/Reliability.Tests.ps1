@@ -19,6 +19,44 @@ $script:AgentPermission = 'AutoEdit'
 $testBackups = @()
 $testProcesses = @()
 try {
+    # Fresh and changed nested rules must precede the next call on that branch.
+    & {
+        $lib = Join-Path $workspacePath 'rules'
+        New-Item -ItemType Directory -Path $lib | Out-Null
+        $rules = Join-Path $lib 'AGENTS.md'
+        $target = Join-Path $lib 'out.txt'
+        $state = @{ workspace = $workspacePath; messages = @(@{ role = 'system'; content = 'sys' }) }
+        $mock = @{ seq = 0 }
+        function Invoke-WebRequest {
+            param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+            $mock.seq++
+            $fn = @{ name = 'write_file'; arguments = (@{ path = 'rules/out.txt'; content = "step-$($mock.seq)"; overwrite = $true } | ConvertTo-Json -Compress) }
+            $call = @{ id = "rules-$($mock.seq)"; type = 'function'; function = $fn }
+            @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{ tool_calls = @($call) } }) } |
+                ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $OutFile -Encoding Ascii
+        }
+        try {
+            foreach ($value in '', 'OLD', 'NEW', 'OLD') {
+                if ($value) { Set-AgentUtf8Content -LiteralPath $rules -Value $value }
+                $before = if ($value) { Get-Content -LiteralPath $target -Raw }
+                $state.messages += @{ role = 'user'; content = 'Write.' }
+                $turn = @{ State = $state; Endpoint = 'https://example.invalid'; ModelId = 'test'; Root = $workspacePath; Steps = 1 }
+                Invoke-AgentTurn @turn
+                if ($value) {
+                    $notice = $state.messages[-1].content | ConvertFrom-Json
+                    Assert-True ($notice.status -eq 'instructions_required' -and $notice.instructions.Contains($value)) 'New scoped rules were skipped'
+                    Assert-True ((Get-Content -LiteralPath $target -Raw) -ceq $before) 'Write preceded scoped rules'
+                    Invoke-AgentTurn @turn
+                }
+                Assert-True ((Get-Content -LiteralPath $target -Raw) -ceq "step-$($mock.seq)") 'Retry blocked after scoped rules'
+            }
+        }
+        finally {
+            Clear-AgentUndoBackups -Writes $script:CurrentTurnWrites
+            $script:CurrentTurnWrites = @()
+        }
+    }
+
     # MemoryPreservesEncodingAndNewlines, including the manual and global paths.
     & {
         $root = Join-Path $workspacePath 'memory-format'
