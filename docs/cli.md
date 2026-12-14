@@ -102,6 +102,8 @@ Shellossus also honors the standard `NO_COLOR` environment variable: any non-emp
 
 ---
 
+When space is limited, `read_file` returns fewer lines to leave room for the next request and reply. Continue with the returned `next_start_line` and, for partial lines, `next_start_char`.
+
 ## Interactive REPL Commands & Input Syntax
 
 Commands marked with *(picker)* open an interactive TUI selector when called without arguments.

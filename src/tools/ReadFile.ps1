@@ -12,7 +12,7 @@ function Get-ReadPagePrefixLength {
 }
 
 function Invoke-AgentReadFile {
-    param([string]$Path, $Item, $Arguments, [datetime]$ToolStart)
+    param([string]$Path, $Item, $Arguments, [datetime]$ToolStart, [int]$ResultBudgetBytes = -1)
     if ($Item.PSIsContainer) { throw 'Expected a text file.' }
     if ($Item.Length -gt 1MB) { throw 'File exceeds 1 MiB.' }
     $startLine = 1
@@ -76,9 +76,6 @@ function Invoke-AgentReadFile {
     }
     $pageLines = @()
     $currentLen = 0
-    $endLine = $startLine - 1
-    $truncated = $false
-    $nextStartLine = $null
     $nextStartChar = $null
     for ($idx = 0; $idx -lt $windowLines.Count; $idx++) {
         $i = $reqStartIdx + $idx
@@ -94,28 +91,68 @@ function Invoke-AgentReadFile {
         if ($pageLines.Count -eq 0 -and $lineStr.Length -gt $charBudget) {
             $prefix = Get-ReadPagePrefixLength -Text $lineStr -Limit $charBudget
             $pageLines += $lineStr.Substring(0, $prefix)
-            $endLine = $i + 1
-            $truncated = $true
-            $nextStartLine = $i + 1
             $nextStartChar = $startChar + $prefix
             break
         }
         $addedLen = if ($pageLines.Count -eq 0) { $lineStr.Length } else { 1 + $lineStr.Length }
         if (($currentLen + $addedLen) -gt $charBudget) {
-            $truncated = $true
-            $nextStartLine = $i + 1
-            $nextStartChar = $null
             break
         }
         $pageLines += $lineStr
         $currentLen += $addedLen
-        $endLine = $i + 1
     }
-    if (-not $truncated -and $endLine -lt $totalLines) {
-        $truncated = $true
-        $nextStartLine = $endLine + 1
-        $nextStartChar = $null
+    $page = New-ReadFilePage $pageLines $startLine $startChar $totalLines $nextStartChar
+    if (-not (Test-AgentResultFits $page $ResultBudgetBytes)) {
+        # The full page failed. Search shorter prefixes of complete lines first.
+        $page = $null
+        $lo = 1
+        $hi = $pageLines.Count - 1
+        while ($lo -le $hi) {
+            $mid = ($lo + $hi) -shr 1
+            $candidate = New-ReadFilePage $pageLines[0..($mid - 1)] $startLine $startChar $totalLines
+            if (Test-AgentResultFits $candidate $ResultBudgetBytes) {
+                $page = $candidate
+                $lo = $mid + 1
+            }
+            else { $hi = $mid - 1 }
+        }
+        if ($null -eq $page) {
+            # If even one character cannot fit, keep the smallest useful result.
+            # Normal preflight will compact older history or explain the overflow.
+            $line = $pageLines[0]
+            $lo = 1
+            $hi = $line.Length - 1
+            while ($lo -le $hi) {
+                $mid = ($lo + $hi) -shr 1
+                $take = Get-ReadPagePrefixLength -Text $line -Limit $mid
+                if (-not $take) { $lo = $mid + 1; continue }
+                $candidate = New-ReadFilePage @($line.Substring(0, $take)) $startLine $startChar $totalLines ($startChar + $take)
+                if (Test-AgentResultFits $candidate $ResultBudgetBytes) {
+                    $page = $candidate
+                    $lo = $mid + 1
+                }
+                else { $hi = $mid - 1 }
+            }
+            if ($null -eq $page) {
+                $take = Get-ReadPagePrefixLength -Text $line -Limit 1
+                if (-not $take -and $line.Length) { $take = 2 }
+                if ($take -lt $line.Length) { $nextStartChar = $startChar + $take }
+                $page = New-ReadFilePage @($line.Substring(0, $take)) $startLine $startChar $totalLines $nextStartChar
+            }
+        }
     }
+    $shown = ConvertFrom-AgentJson -Json $page
+    $elapsedMs = [int](((Get-Date) - $ToolStart).TotalMilliseconds)
+    $sumText = "$($shown.end_line - $startLine + 1) lines ($totalLines total)" + $(if ($shown.truncated) { ' [paginated]' } else { '' })
+    Write-ToolCallCard -Name 'read_file' -Target $Arguments.path -Detail "lines $startLine..$($shown.end_line)" -Status 'ok' -Summary $sumText -ElapsedMs $elapsedMs
+    return $page
+}
+
+function New-ReadFilePage {
+    param([array]$PageLines, [int]$StartLine, [int]$StartChar, [int]$TotalLines, $NextStartChar = $null)
+    $endLine = $startLine + $pageLines.Count - 1
+    $truncated = $null -ne $nextStartChar -or $endLine -lt $totalLines
+    $nextStartLine = if ($null -ne $nextStartChar) { $endLine } elseif ($truncated) { $endLine + 1 }
     $readNotice = if ($truncated -and $null -ne $nextStartChar) {
         "[Showing line ${startLine} chars ${startChar}..$($nextStartChar - 1). Use start_line=${nextStartLine}, start_char=${nextStartChar} to continue.]"
     }
@@ -125,9 +162,6 @@ function Invoke-AgentReadFile {
     else {
         $null
     }
-    $elapsedMs = [int](((Get-Date) - $ToolStart).TotalMilliseconds)
-    $sumText = "$($pageLines.Count) lines ($totalLines total)" + $(if ($truncated) { ' [paginated]' } else { '' })
-    Write-ToolCallCard -Name 'read_file' -Target $Arguments.path -Detail "lines $startLine..$endLine" -Status 'ok' -Summary $sumText -ElapsedMs $elapsedMs
     return (@{
         text = ($pageLines -join "`n")
         start_line = $startLine

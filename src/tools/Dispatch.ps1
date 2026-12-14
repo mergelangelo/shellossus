@@ -1,7 +1,7 @@
 # Master tool call dispatcher.
 
 function Invoke-AgentTool {
-    param([string]$Root, $Call, [string]$ApiKey)
+    param([string]$Root, $Call, [string]$ApiKey, [int]$ResultBudgetBytes = -1)
     $cardName = 'tool'
     $cardTarget = ''
     $writesAtStart = @($script:CurrentTurnWrites).Count
@@ -48,7 +48,7 @@ function Invoke-AgentTool {
         if ($name -eq 'grep_files') {
             return (Invoke-AgentGrepFiles -Root $Root -Path $path -Item $item -Arguments $arguments -ToolStart $toolStart)
         }
-        return (Invoke-AgentReadFile -Path $path -Item $item -Arguments $arguments -ToolStart $toolStart)
+        return (Invoke-AgentReadFile -ResultBudgetBytes $ResultBudgetBytes -Path $path -Item $item -Arguments $arguments -ToolStart $toolStart)
     }
     catch {
         # A failed local rollback must escape every dispatcher, including run_agent.

@@ -117,3 +117,31 @@ function New-AgentTurnRequest {
     }
     return @{ body = $body; compacted = $false; used_stream_options = $useStreamOptions }
 }
+
+function Get-AgentResultBudgetBytes {
+    param($State, [string]$ModelId, [array]$Tools, [array]$Calls, [int]$Index)
+    # Reserve actual IDs and envelopes for pending calls without adding fake results to history.
+    $pending = @(for ($i = $Index; $i -lt $Calls.Count; $i++) {
+        @{ role = 'tool'; tool_call_id = $Calls[$i].id; content = '{}' }
+    })
+    $preview = @{} + $State
+    $preview.messages = @($State.messages) + $pending
+    $budget = Measure-AgentTurnRequest -State $preview -ModelId $ModelId -Tools $Tools
+    # Leave a token for rounding. Re-evaluate after each result to reuse unspent space.
+    $remaining = $budget.input_limit - $budget.request_tokens - 1
+    # Avoid forcing a summary of the user's question just to fit a larger page.
+    $beforeCompact = $script:CompactThresholdTokens - $budget.request_tokens - 1
+    if ($beforeCompact -ge (256 * $pending.Count) -and $beforeCompact -lt $remaining) {
+        $remaining = $beforeCompact
+    }
+    if ($remaining -le 0) { return 0 }
+    return [int](($remaining * 4) / $pending.Count)
+}
+
+function Test-AgentResultFits {
+    param([string]$Content, [int]$Budget)
+    if ($Budget -lt 0) { return $true }
+    if ($Content.Length -gt $Budget) { return $false }
+    $quoted = ConvertTo-Json -InputObject $Content -Compress
+    return (Get-AgentUtf8TextSize -Text $quoted) -le $Budget
+}

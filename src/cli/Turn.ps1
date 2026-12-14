@@ -293,7 +293,9 @@ function Invoke-AgentTurn {
                 }
             }
         }
+        $callIndex = -1
         foreach ($call in $message.tool_calls) {
+            $callIndex++
             $canonToolName = Resolve-ToolCanonicalName -Name ([string]$call.function.name)
             $sig = Get-ToolCallSignature -Call $call -Epoch $mutationEpoch
             $prevCount = if ($toolCallCounts.ContainsKey($sig)) { [int]$toolCallCounts[$sig] } else { 0 }
@@ -395,7 +397,13 @@ function Invoke-AgentTurn {
                     }
                 }
             }
-            if ($null -eq $output) { $output = Invoke-AgentTool -Root $Root -Call $call -ApiKey $ApiKey }
+            if ($null -eq $output) {
+                $pageBudget = -1
+                if ($canonToolName -eq 'read_file') {
+                    $pageBudget = Get-AgentResultBudgetBytes -State $State -ModelId $ModelId -Tools $activeTools -Calls $message.tool_calls -Index $callIndex
+                }
+                $output = Invoke-AgentTool -Root $Root -Call $call -ApiKey $ApiKey -ResultBudgetBytes $pageBudget
+            }
             $turnPayloadBytes += Get-AgentUtf8ByteCount $output
             if ($turnPayloadBytes -gt $script:AgentMaxTurnPayloadBytes) {
                 throw "Turn exceeds the $($script:AgentMaxTurnPayloadBytes)-byte payload limit."
