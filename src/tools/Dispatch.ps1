@@ -43,10 +43,10 @@ function Invoke-AgentTool {
             return (Invoke-AgentListFiles -Path $path -Item $item -Arguments $arguments -ToolStart $toolStart)
         }
         if ($name -eq 'find_files') {
-            return (Invoke-AgentFindFiles -Root $Root -Path $path -Item $item -Arguments $arguments -ToolStart $toolStart)
+            return (Invoke-AgentFindFiles -ResultBudgetBytes $ResultBudgetBytes -Root $Root -Path $path -Item $item -Arguments $arguments -ToolStart $toolStart)
         }
         if ($name -eq 'grep_files') {
-            return (Invoke-AgentGrepFiles -Root $Root -Path $path -Item $item -Arguments $arguments -ToolStart $toolStart)
+            return (Invoke-AgentGrepFiles -ResultBudgetBytes $ResultBudgetBytes -Root $Root -Path $path -Item $item -Arguments $arguments -ToolStart $toolStart)
         }
         return (Invoke-AgentReadFile -ResultBudgetBytes $ResultBudgetBytes -Path $path -Item $item -Arguments $arguments -ToolStart $toolStart)
     }

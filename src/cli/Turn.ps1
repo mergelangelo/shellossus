@@ -250,13 +250,8 @@ function Invoke-AgentTurn {
         if ($reply.usage -and $reply.usage.prompt_tokens) {
             $compTok = if ($reply.usage.completion_tokens) { [int]$reply.usage.completion_tokens } else { 0 }
             $State.last_prompt_tokens = [int]$reply.usage.prompt_tokens + $compTok
-            $curChars = 0
-            foreach ($m in @($State.messages)) {
-                if ($m.content) { $curChars += ([string]$m.content).Length }
-                if ($m.reasoning_content) { $curChars += ([string]$m.reasoning_content).Length }
-                if ($m.tool_calls) { $curChars += (($m.tool_calls | ConvertTo-Json -Depth 10 -Compress)).Length }
-            }
-            $State.last_prompt_chars = $curChars
+            $wireState = @{ messages = @(ConvertTo-AgentApiMessages -Messages $State.messages) }
+            $State.last_prompt_chars = (Get-AgentHistoryStats -State $wireState).chars
         }
         Ensure-SessionTree -State $State
         Write-AgentJsonEvent -EventType 'message_end' -Payload @{
@@ -399,7 +394,7 @@ function Invoke-AgentTurn {
             }
             if ($null -eq $output) {
                 $pageBudget = -1
-                if ($canonToolName -eq 'read_file') {
+                if ($canonToolName -in @('read_file', 'find_files', 'grep_files')) {
                     $pageBudget = Get-AgentResultBudgetBytes -State $State -ModelId $ModelId -Tools $activeTools -Calls $message.tool_calls -Index $callIndex
                 }
                 $output = Invoke-AgentTool -Root $Root -Call $call -ApiKey $ApiKey -ResultBudgetBytes $pageBudget

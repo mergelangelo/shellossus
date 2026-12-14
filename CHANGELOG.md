@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Source checkouts generate `shellossus.ps1` locally. The standalone script and its checksum are distributed through GitHub Releases.
 
 ### Fixed
+- Search results paginate at the context limit and resume from the first omitted match.
 - File reads adapt to the available context window, including multiple reads in a single response.
 - The terminal context gauge uses the dispatch estimate including tool schemas, model settings and message overhead.
 - Long-line pagination preserves supplementary Unicode characters across request boundaries.

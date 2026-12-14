@@ -104,7 +104,7 @@ function Invoke-LiteralBatchPreFilter {
 }
 
 function Invoke-AgentGrepFiles {
-    param([string]$Root, [string]$Path, $Item, $Arguments, [datetime]$ToolStart)
+    param([string]$Root, [string]$Path, $Item, $Arguments, [datetime]$ToolStart, [int]$ResultBudgetBytes = -1)
     if (-not $Arguments.pattern) { throw 'pattern must be a nonempty string.' }
     $isLiteral = ($Arguments.literal -eq $true)
     $isCaseSensitive = ($Arguments.case_sensitive -eq $true)
@@ -188,6 +188,7 @@ function Invoke-AgentGrepFiles {
     $linesTruncated = $false
     $hitCount = 0
     $hits = @()
+    $hitOffsets = @()
     $nextFileOffset = $null
     $nextStartLine = $null
     $deadline = [datetime]::UtcNow.AddSeconds(10)
@@ -336,6 +337,7 @@ function Invoke-AgentGrepFiles {
                                     line = $excerpt[$i - $firstContext]
                                 }
                                 if ($ctxLines -gt 0) { $hit.context = $excerpt }
+                                $hitOffsets += $fileIndex
                                 $hits += $hit
                             }
                         }
@@ -381,10 +383,7 @@ function Invoke-AgentGrepFiles {
     if ($null -ne $nextFileOffset) { $notices += "Continue with file_offset=${nextFileOffset} and start_line=${nextStartLine} using the same search arguments" }
     if ($linesTruncated) { $notices += 'Some lines truncated to 300 chars; use read_file for full lines' }
     $noticeStr = if ($notices.Count -gt 0) { '[' + ($notices -join '. ') + ']' } else { $null }
-    $elapsedMs = [int](((Get-Date) - $ToolStart).TotalMilliseconds)
-    $sumText = "$($hits.Count) matches in $filesScanned files" + $(if ($truncated) { ' (truncated)' } else { '' })
-    Write-ToolCallCard -Name 'grep_files' -Target $Arguments.path -Detail "pattern=$($Arguments.pattern)" -Status 'ok' -Summary $sumText -ElapsedMs $elapsedMs
-    return (@{
+    $result = @{
         matches = @($hits)
         truncated = $truncated
         truncation_reason = $truncReason
@@ -396,5 +395,10 @@ function Invoke-AgentGrepFiles {
         next_start_line = $nextStartLine
         lines_truncated = $linesTruncated
         notice = $noticeStr
-    } | ConvertTo-Json -Depth 5 -Compress)
+    }
+    $result = Limit-AgentSearchPage -Result $result -Offsets $hitOffsets -Budget $ResultBudgetBytes
+    $elapsedMs = [int](((Get-Date) - $ToolStart).TotalMilliseconds)
+    $sumText = "$($result.matches.Count) matches in $filesScanned files" + $(if ($result.truncated) { ' (truncated)' } else { '' })
+    Write-ToolCallCard -Name 'grep_files' -Target $Arguments.path -Detail "pattern=$($Arguments.pattern)" -Status 'ok' -Summary $sumText -ElapsedMs $elapsedMs
+    return ($result | ConvertTo-Json -Depth 5 -Compress)
 }

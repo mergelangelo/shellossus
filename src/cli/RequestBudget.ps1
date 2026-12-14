@@ -8,7 +8,7 @@ function Get-AgentRequestEstimatedTokens {
 }
 
 function Measure-AgentTurnRequest {
-    param($State, [string]$ModelId, [array]$Tools, $HistoryStats = $null)
+    param($State, [string]$ModelId, [array]$Tools)
     $useStreamOptions = [bool]($script:StreamRequests -and $script:StreamIncludeUsageSupported)
     $request = @{
         model = $ModelId
@@ -23,8 +23,9 @@ function Measure-AgentTurnRequest {
     $body = $request | ConvertTo-Json -Depth 40 -Compress
     $estimated = Get-AgentRequestEstimatedTokens -Body $body -MessageCount $request.messages.Count
     if ($State.last_prompt_tokens -gt 0) {
-        if (-not $HistoryStats) { $HistoryStats = Get-AgentHistoryStats -State $State }
-        $measuredEstimate = $HistoryStats.est_tokens
+        # Usage is measured against the model's view, including projected find results.
+        $wireState = @{ messages = $request.messages; last_prompt_tokens = $State.last_prompt_tokens; last_prompt_chars = $State.last_prompt_chars }
+        $measuredEstimate = (Get-AgentHistoryStats -State $wireState).est_tokens
         if ($measuredEstimate -gt $estimated) { $estimated = $measuredEstimate }
     }
     $window = $script:ContextWindowTokens

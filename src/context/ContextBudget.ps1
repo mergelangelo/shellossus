@@ -110,7 +110,7 @@ function Get-AgentHistoryStats {
 function Get-ContextStats {
     param($State, [string]$ModelId)
     $stats = Get-AgentHistoryStats -State $State
-    $budget = Measure-AgentTurnRequest -State $State -ModelId $ModelId -Tools @(Get-AgentTools) -HistoryStats $stats
+    $budget = Measure-AgentTurnRequest -State $State -ModelId $ModelId -Tools @(Get-AgentTools)
     foreach ($key in 'request_tokens', 'reply_reserve', 'input_limit') {
         $stats[$key] = $budget[$key]
     }

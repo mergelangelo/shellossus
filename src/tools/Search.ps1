@@ -76,7 +76,7 @@ function Get-GlobCandidatePatterns {
 }
 
 function Invoke-AgentFindFiles {
-    param([string]$Root, [string]$Path, $Item, $Arguments, [datetime]$ToolStart)
+    param([string]$Root, [string]$Path, $Item, $Arguments, [datetime]$ToolStart, [int]$ResultBudgetBytes = -1)
     if (-not $Item.PSIsContainer) { throw 'Expected a directory.' }
     if (-not $Arguments.pattern.Trim()) { throw 'pattern must be a nonempty string.' }
     $maxFind = 200
@@ -89,7 +89,7 @@ function Invoke-AgentFindFiles {
     $rawPat = $Arguments.pattern.Trim()
     $isPathPat = ($rawPat.Contains('/') -or $rawPat.Contains('\'))
     $candPats = @(Get-GlobCandidatePatterns -Pattern $rawPat)
-    $walk = @{ limit = $script:AgentMaxWalkEntries; visited = 0; truncated = $false; candidates = 0 }
+    $walk = @{ limit = $script:AgentMaxWalkEntries; visited = 0; truncated = $false; candidates = 0; offsets = @() }
     $found = @(Get-WorkspaceWalkEntries -Root $Root -SearchPath $Path -Budget $walk | ForEach-Object {
         # Count eligible entries independently of the raw directory traversal budget.
         $walk.candidates++
@@ -112,6 +112,7 @@ function Invoke-AgentFindFiles {
             ($child.Name -like $rawPat)
         }
         if ($isMatch) {
+            $walk.offsets += ($walk.candidates - 1)
             @{
                 path = $relPath
                 relative_path = $relToSearch
@@ -126,14 +127,11 @@ function Invoke-AgentFindFiles {
     $nextFileOffset = if ($hasMore) { $walk.candidates - 1 } else { $null }
     $scanned = if ($walk.candidates -gt $fileOffset) { $walk.candidates - $fileOffset } else { 0 }
     $found = @($found | Select-Object -First $maxFind)
-    $elapsedMs = [int](((Get-Date) - $ToolStart).TotalMilliseconds)
-    $sumText = "$($found.Count) matches" + $(if ($truncated) { ' (truncated)' } else { '' })
-    Write-ToolCallCard -Name 'find_files' -Target $Arguments.path -Detail "pattern=$rawPat" -Status 'ok' -Summary $sumText -ElapsedMs $elapsedMs
     $reason = if ($hasMore) { 'max_matches' } elseif ($walk.truncated) { 'max_entries' } else { $null }
     $notice = if ($hasMore) { "[Continue with file_offset=$nextFileOffset using the same path and pattern]" }
     elseif ($walk.truncated) { '[Workspace traversal limit reached. Narrow the search path]' }
     else { $null }
-    return (@{
+    $result = @{
         matches = @($found)
         files = @($found)
         count = $found.Count
@@ -145,5 +143,45 @@ function Invoke-AgentFindFiles {
         entries_visited = $walk.visited
         next_file_offset = $nextFileOffset
         notice = $notice
-    } | ConvertTo-Json -Depth 5 -Compress)
+    }
+    $result = Limit-AgentSearchPage -Result $result -Offsets $walk.offsets -Budget $ResultBudgetBytes
+    $elapsedMs = [int](((Get-Date) - $ToolStart).TotalMilliseconds)
+    $sumText = "$($result.count) matches" + $(if ($result.truncated) { ' (truncated)' } else { '' })
+    Write-ToolCallCard -Name 'find_files' -Target $Arguments.path -Detail "pattern=$rawPat" -Status 'ok' -Summary $sumText -ElapsedMs $elapsedMs
+    return ($result | ConvertTo-Json -Depth 5 -Compress)
+}
+
+function Limit-AgentSearchPage {
+    param([hashtable]$Result, [array]$Offsets, [int]$Budget)
+    if ($Budget -lt 0 -or $Result.matches.Count -le 1) { return $Result }
+    # Measure only the fields sent to the model. Reattach the local alias afterwards.
+    $find = $Result.ContainsKey('files')
+    $wire = @{} + $Result
+    if ($find) { $wire.Remove('files') }
+    if (Test-AgentResultFits ($wire | ConvertTo-Json -Depth 5 -Compress) $Budget) { return $Result }
+    $wire.truncated = $true
+    $wire.truncation_reason = 'context_budget'
+    $lo = 1
+    $hi = $Result.matches.Count - 1
+    $best = $null
+    while ($lo -le $hi) {
+        $take = ($lo + $hi) -shr 1
+        $wire.matches = @($Result.matches[0..($take - 1)])
+        $wire.next_file_offset = $Offsets[$take]
+        $cursor = "file_offset=$($wire.next_file_offset)"
+        if ($find) { $wire.count = $take }
+        else {
+            $wire.next_start_line = $Result.matches[$take].line_number
+            $cursor += " and start_line=$($wire.next_start_line)"
+        }
+        $wire.notice = "[Context budget reached. Continue with $cursor using the same search arguments.]"
+        # Always deliver at least one match. Preflight handles an indivisible oversized hit.
+        if ($take -eq 1 -or (Test-AgentResultFits ($wire | ConvertTo-Json -Depth 5 -Compress) $Budget)) {
+            $best = @{} + $wire
+            $lo = $take + 1
+        }
+        else { $hi = $take - 1 }
+    }
+    if ($find) { $best.files = $best.matches }
+    return $best
 }

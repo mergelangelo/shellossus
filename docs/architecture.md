@@ -140,7 +140,7 @@ All 15 canonical tools defined in [`src/tools/Schemas.ps1`](../src/tools/Schemas
 
 `find_files` retains `files` and `matches` for JSONL and saved sessions. The API request omits `files` when it duplicates `matches`.
 
-For `find_files`, offsets count eligible files and directories in traversal order. `files_scanned` includes the extra match used to detect a following page. `total_files` is a lower bound while `total_files_exact` is false. Use the returned cursor on an unchanged workspace.
+For `find_files`, offsets count eligible files and directories in traversal order. `files_scanned` includes the extra match used to detect a following page. `total_files` is a lower bound while `total_files_exact` is false. Use the returned cursor on an unchanged workspace. For `context_budget` pages the cursor points to the first omitted match even when traversal went further. `grep_files` also records its line number in `next_start_line`.
 
 ---
 
