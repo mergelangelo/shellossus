@@ -172,7 +172,8 @@ function Invoke-AgentMemory {
                 $writeAction = 'deleted'
                 if ($action -ne 'clear') {
                     $encoding = if ($null -ne $before) { Get-AgentEditableEncoding -Path $targetPath } else { 'utf8NoBOM' }
-                    $updatedText = ConvertTo-ExistingLineEndings -Content $updatedText -Original $before
+                    if ($null -eq $before) { $updatedText = $updatedText.Replace("`r`n", "`n") }
+                    else { $updatedText = ConvertTo-ExistingLineEndings -Content $updatedText -Original $before }
                     $after = $updatedText
                     $writeAction = if ($null -eq $before) { 'created' } else { 'modified' }
                     $stageFile = New-AgentTempFile

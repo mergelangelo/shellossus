@@ -1,6 +1,38 @@
 param([switch]$ConstrainedLanguage)
 . "$PSScriptRoot\..\helpers\ReliabilitySetup.ps1"
 try {
+    $path = Join-Path $workspacePath 'trailing-cr.txt'
+    $sample = "first`r`nsecond`r`nthird"
+    foreach ($old in "second`r","first`nsecond`r") {
+        $prefix = if ($old.StartsWith('first')) { '' } else { "first`r`n" }
+        foreach ($new in "updated`r", "updated`n", '') {
+            Set-AgentUtf8Content -LiteralPath $path -Value $sample
+            $values = @{ path = 'trailing-cr.txt'; old_text = $old; new_text = $new }
+            $null = Invoke-AgentEditFile -Root $workspacePath -Arguments $values
+            $testBackups += $script:CurrentTurnWrites[-1].backup
+            $expected = $prefix + $(if ($new) { "updated`r`n" } else { '' }) + 'third'
+            Assert-True ((Get-Content $path -Raw) -ceq $expected) 'Trailing CR broke a CRLF edit'
+            Invoke-AgentUndo -State @{} -UndoEntry @{ writes = $script:CurrentTurnWrites; messages = @() }
+            $script:CurrentTurnWrites = @()
+        }
+    }
+
+    foreach ($action in 'set','append') {
+        $script:CurrentTurnWrites = @()
+        $params = @{ action = $action; scope = 'workspace'; content = "one`r`ntwo" }
+        $null = Invoke-AgentMemory -Root $workspacePath -Arguments $params
+        $target = $script:CurrentTurnWrites[0].full_path
+        $created = Read-AgentEditableFile -Path $target
+        Assert-True ($created.encoding -eq 'utf8NoBOM' -and $created.text.Contains("one`ntwo`n") -and -not $created.text.Contains("`r")) 'New memory mixed CRLF and LF'
+        $params.action = 'append'
+        $params.content = 'another'
+        $null = Invoke-AgentMemory -Root $workspacePath -Arguments $params
+        $testBackups += $script:CurrentTurnWrites[-1].backup
+        Assert-True ((Get-Content $target -Raw).StartsWith($created.text)) 'Append changed earlier memory bytes'
+        Invoke-AgentUndo -State @{} -UndoEntry @{ writes = $script:CurrentTurnWrites; messages = @() }
+        $script:CurrentTurnWrites = @()
+    }
+
     # UnicodePageBoundary: a continuation cursor must never split a UTF-16 pair.
     & {
         $pair = [string][char]0xD83D + [char]0xDE00

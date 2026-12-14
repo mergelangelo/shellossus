@@ -13,6 +13,8 @@ function Format-FuzzyLine {
 
 function Find-EditMatch {
     param([string]$Content, [string]$OldText)
+    # Resolve a trailing half of CRLF before either exact or normalized lookup.
+    if ($OldText.EndsWith("`r") -and $Content.Contains("`r`n")) { $OldText += "`n" }
     $idx = $Content.IndexOf($OldText, [StringComparison]::Ordinal)
     if ($idx -ge 0) {
         if ($Content.IndexOf($OldText, $idx + 1, [StringComparison]::Ordinal) -ge 0) {
@@ -23,10 +25,6 @@ function Find-EditMatch {
         if ($idx -gt 0 -and $OldText.StartsWith("`n") -and $Content[$idx - 1] -eq "`r") {
             $idx--
             $OldText = "`r" + $OldText
-        }
-        $end = $idx + $OldText.Length
-        if ($end -lt $Content.Length -and $OldText.EndsWith("`r") -and $Content[$end] -eq "`n") {
-            $OldText += "`n"
         }
         return @{ index = $idx; length = $OldText.Length; matched_text = $OldText }
     }

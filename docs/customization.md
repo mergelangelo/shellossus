@@ -49,7 +49,7 @@ See [`examples/SOUL.md`](../examples/SOUL.md) for a ready-to-use template.
 
 - **Workspace Scope:** Uses `<workspace>/MEMORY.md` if it already exists; otherwise creates/updates `<workspace>/.shellossus/MEMORY.md`.
 - **Global Scope:** Uses `MEMORY.md` alongside the active config file (normally `~/.shellossus/MEMORY.md`).
-- **Model Tool (`memory`):** Supports `view`, `append`, `set`, and `clear` across `workspace` or `global` scope. Modifying calls are blocked in `ReadOnly`, prompt for confirmation in `Ask` mode, preserve existing UTF-8/UTF-16 encoding and LF/CRLF style on update, enforce a 256 KiB cap including any BOM, and join the turn's `/undo` journal.
+- **Model Tool (`memory`):** Supports `view`, `append`, `set`, and `clear` across `workspace` or `global` scope. Modifying calls are blocked in `ReadOnly`, prompt for confirmation in `Ask` mode, preserve existing UTF-8/UTF-16 encoding and LF/CRLF style on update, enforce a 256 KiB cap including any BOM, and join the turn's `/undo` journal. New files use UTF-8 without a BOM and LF line endings.
 - **Interactive Slash Command (`/memory` or `/mem`):**
   ```text
   /memory                          # View workspace memory

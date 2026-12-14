@@ -42,7 +42,11 @@ function Invoke-AgentEditFile {
     foreach ($ed in $rawEdits) {
         if ($ed.old_text -isnot [string] -or -not $ed.old_text -or $ed.new_text -isnot [string]) { throw 'Each edit must have nonempty old_text and string new_text.' }
         $m = Find-EditMatch -Content $before -OldText $ed.old_text
-        $repText = ConvertTo-ExistingLineEndings -Content $ed.new_text -Original $before
+        $replacement = $ed.new_text
+        if ($ed.old_text.EndsWith("`r") -and $replacement.EndsWith("`r") -and $m.matched_text.EndsWith("`r`n")) {
+            $replacement += "`n"
+        }
+        $repText = ConvertTo-ExistingLineEndings -Content $replacement -Original $before
         $resolvedEdits += @{ index = $m.index; length = $m.length; matched_text = $m.matched_text; new_text = $repText }
     }
     for ($i = 0; $i -lt $resolvedEdits.Count; $i++) {
