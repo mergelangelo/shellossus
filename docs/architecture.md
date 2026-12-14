@@ -60,6 +60,8 @@ This design gives maintainers clean separation of concerns and fast unit testing
 
 ## Agent Turn Lifecycle
 
+Compaction pairs tool IDs with results from the same assistant response. Later responses may reuse an ID.
+
 `ConvertFrom-AgentJson` keeps timestamps as strings when reading model replies, tool arguments and session records. Hosts that support `ConvertFrom-Json -DateKind String` use it directly. On older hosts the parser temporarily prefixes string values to preserve their exact text through date inference.
 
 ```mermaid

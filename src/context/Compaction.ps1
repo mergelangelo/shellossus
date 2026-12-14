@@ -181,13 +181,8 @@ function Get-CompactionFileOperations {
     param([array]$Messages)
     $readSet = @{}
     $modSet = @{}
-    $toolResultsById = [hashtable]::new([StringComparer]::Ordinal)
-    foreach ($m in $Messages) {
-        if ($m -and $m.role -eq 'tool' -and $m.tool_call_id -and $m.content -is [string]) {
-            $toolResultsById[[string]$m.tool_call_id] = [string]$m.content
-        }
-    }
-    foreach ($m in $Messages) {
+    for ($mi = 0; $mi -lt $Messages.Count; $mi++) {
+        $m = $Messages[$mi]
         if ($m.role -eq 'user' -and $m.content -is [string] -and $m.content.StartsWith('[Compacted Conversation Summary]')) {
             $cText = [string]$m.content
             if ($cText -match '(?s)<read-files>\r?\n(.*?)\r?\n</read-files>') {
@@ -202,6 +197,14 @@ function Get-CompactionFileOperations {
             }
         }
         if ($m.tool_calls) {
+            # IDs are unique within one response. Results may arrive out of order.
+            $toolResultsById = [hashtable]::new([StringComparer]::Ordinal)
+            for ($ri = $mi + 1; $ri -lt $Messages.Count -and $Messages[$ri].role -eq 'tool'; $ri++) {
+                $result = $Messages[$ri]
+                if ($result.tool_call_id -and $result.content -is [string]) {
+                    $toolResultsById[[string]$result.tool_call_id] = [string]$result.content
+                }
+            }
             foreach ($tc in @($m.tool_calls)) {
                 $tcId = if ($tc -and $tc.id) { [string]$tc.id } else { '' }
                 if (-not $tcId -or -not $toolResultsById.ContainsKey($tcId)) { continue }
@@ -226,7 +229,7 @@ function Get-CompactionFileOperations {
                 if (-not $fnArgsRaw) { continue }
                 try {
                     Assert-AgentToolArgumentSize -RawArguments $fnArgsRaw
-                    $parsedArgs = $fnArgsRaw | ConvertFrom-Json -ErrorAction Stop
+                    $parsedArgs = ConvertFrom-AgentJson -Json $fnArgsRaw
                     if (Get-Command -Name 'Format-AgentToolArguments' -ErrorAction SilentlyContinue) {
                         $parsedArgs = Format-AgentToolArguments -Name $fnName -Arguments $parsedArgs
                     }

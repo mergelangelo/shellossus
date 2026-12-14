@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Compaction and subagent reports retain file changes when a provider reuses call IDs across responses.
 - New or changed nested AGENTS.md rules are shown before the next file operation on that branch.
 - Out-of-range tool arguments and oversized commands or search patterns reject the entire batch before execution.
 - Updating MEMORY.md preserves UTF-8 or BOM-marked UTF-16 and the existing newline style.

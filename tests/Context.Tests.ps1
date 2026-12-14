@@ -6,6 +6,22 @@ $testRoot = $envData.TestRoot
 $workspacePath = $envData.Workspace
 
 try {
+    # Reusing a call ID in a later response must not reassign the earlier result.
+    & {
+        foreach ($order in @('written,cancelled','cancelled,written')) {
+            $statuses = $order -split ','
+            $history = @(foreach ($idx in 0,1) {
+                $fn = @{ name = 'write_file'; arguments = (@{ path = "$idx.txt"; content = 'data' } | ConvertTo-Json -Compress) }
+                @{ role = 'assistant'; tool_calls = @(@{ id = 'same'; type = 'function'; function = $fn }) }
+                @{ role = 'tool'; tool_call_id = 'same'; content = (@{ status = $statuses[$idx] } | ConvertTo-Json -Compress) }
+            })
+            Assert-True (Test-ValidConversationBoundary -Messages $history) 'Rejected call ID reuse across responses'
+            $ops = Get-CompactionFileOperations -Messages $history
+            $expected = if ($statuses[0] -eq 'written') { '0.txt' } else { '1.txt' }
+            Assert-True (($ops.modified_files -join ',') -ceq $expected) 'Lost write on reused call ID'
+        }
+    }
+
     Set-Content -LiteralPath (Join-Path $workspacePath 'hello.txt') -Value 'hello' -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $workspacePath '.env') -Value 'SECRET=hidden' -Encoding UTF8
 
