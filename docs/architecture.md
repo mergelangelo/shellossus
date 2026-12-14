@@ -136,6 +136,8 @@ All 15 canonical tools defined in [`src/tools/Schemas.ps1`](../src/tools/Schemas
 | `ask_user` | Ask multiple-choice questions or request explicit plan review | Interactive UI; outside `/undo` |
 | `memory` | `view`, `append`, `set`, or `clear` workspace/global `MEMORY.md` | Fixed memory paths; tool writes tracked by `/undo` |
 
+`read_file` character cursors count UTF-16 code units starting at 1. Page boundaries leave a surrogate pair together.
+
 For `find_files`, offsets count eligible files and directories in traversal order. `files_scanned` includes the extra match used to detect a following page. `total_files` is a lower bound while `total_files_exact` is false. Use the returned cursor on an unchanged workspace.
 
 ---

@@ -1,5 +1,16 @@
 # Line and character pagination for read_file.
 
+function Get-ReadPagePrefixLength {
+    param([string]$Text, [int]$Limit)
+    if ($Limit -le 0) { return 0 }
+    if ($Limit -ge $Text.Length) { return $Text.Length }
+    if ([int]$Text[$Limit - 1] -ge 0xD800 -and [int]$Text[$Limit - 1] -le 0xDBFF -and
+        [int]$Text[$Limit] -ge 0xDC00 -and [int]$Text[$Limit] -le 0xDFFF) {
+        return ($Limit - 1)
+    }
+    return $Limit
+}
+
 function Invoke-AgentReadFile {
     param([string]$Path, $Item, $Arguments, [datetime]$ToolStart)
     if ($Item.PSIsContainer) { throw 'Expected a text file.' }
@@ -81,11 +92,12 @@ function Invoke-AgentReadFile {
             }
         }
         if ($pageLines.Count -eq 0 -and $lineStr.Length -gt $charBudget) {
-            $pageLines += $lineStr.Substring(0, $charBudget)
+            $prefix = Get-ReadPagePrefixLength -Text $lineStr -Limit $charBudget
+            $pageLines += $lineStr.Substring(0, $prefix)
             $endLine = $i + 1
             $truncated = $true
             $nextStartLine = $i + 1
-            $nextStartChar = $startChar + $charBudget
+            $nextStartChar = $startChar + $prefix
             break
         }
         $addedLen = if ($pageLines.Count -eq 0) { $lineStr.Length } else { 1 + $lineStr.Length }

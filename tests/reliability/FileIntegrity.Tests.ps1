@@ -1,6 +1,29 @@
 param([switch]$ConstrainedLanguage)
 . "$PSScriptRoot\..\helpers\ReliabilitySetup.ps1"
 try {
+    # UnicodePageBoundary: a continuation cursor must never split a UTF-16 pair.
+    & {
+        $pair = [string][char]0xD83D + [char]0xDE00
+        foreach ($offset in 19998,19999,20000,39999) {
+            $expected = ('a' * $offset) + $pair + 'end'
+            Set-AgentUtf8Content -LiteralPath (Join-Path $workspacePath 'unicode.txt') -Value $expected
+            $pageArgs = @{ path = 'unicode.txt'; start_char = 1 }
+            $actual = ''
+            do {
+                $call = @{ function = @{ name = 'read_file'; arguments = ($pageArgs | ConvertTo-Json -Compress) } }
+                $result = Invoke-AgentTool -Root $workspacePath -Call $call
+                $wire = ConvertTo-AsciiJson -Json (@{ content = $result } | ConvertTo-Json -Compress)
+                $page = ConvertFrom-AgentJson -Json (ConvertFrom-AgentJson -Json $wire).content
+                $actual += $page.text
+                if ($page.truncated) {
+                    Assert-True ($page.next_start_line -eq 1 -and $page.next_start_char -gt $pageArgs.start_char) 'Invalid continuation'
+                    $pageArgs.start_char = $page.next_start_char
+                }
+            } while ($page.truncated)
+            Assert-True ($actual.Equals($expected, [StringComparison]::Ordinal)) "Unicode lost at offset $offset"
+        }
+    }
+
     # Fresh and changed nested rules must precede the next call on that branch.
     & {
         $lib = Join-Path $workspacePath 'rules'
