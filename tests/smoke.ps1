@@ -30,47 +30,46 @@ if (-not (Test-Path -LiteralPath (Join-Path $repoRoot 'shellossus.ps1'))) {
 }
 & "$PSScriptRoot\..\build.ps1" -Check
 
-$suiteOrder = @(
-    'Config.Tests.ps1',
-    'Theme.Tests.ps1',
-    'Tools.Tests.ps1',
-    'Context.Tests.ps1',
-    'Cli.Tests.ps1',
-    'Doctor.Tests.ps1',
-    'Reliability.Tests.ps1',
-    'ConstrainedLanguage.Tests.ps1'
-)
-
-$matchedSuites = @()
-foreach ($suiteName in $suiteOrder) {
-    if ($suiteName -like $Filter) {
-        $suitePath = Join-Path $PSScriptRoot $suiteName
-        if (-not (Test-Path -LiteralPath $suitePath)) {
-            throw "Missing test suite: $suitePath"
+# Run each file in a fresh host. A mock, language mode or process-wide
+# environment variable from one test must never affect another suite.
+$hostName = if ($PSVersionTable.PSEdition -eq 'Desktop') { 'powershell.exe' }
+elseif ($env:OS -eq 'Windows_NT') { 'pwsh.exe' }
+else { 'pwsh' }
+$hostPath = Join-Path $PSHOME $hostName
+$started = Get-Date
+$passed = 0
+$failures = @()
+$files = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.Tests.ps1' -Recurse -File | Sort-Object FullName)
+foreach ($file in $files) {
+    $relative = $file.FullName.Substring($PSScriptRoot.Length + 1).Replace('\', '/')
+    $group = ($relative -split '/')[0] -replace '\.Tests\.ps1$', ''
+    if ($relative -notlike $Filter -and $file.Name -notlike $Filter -and "$group.Tests.ps1" -notlike $Filter) { continue }
+    $modes = @('default')
+    if ($group -in 'Doctor','Reliability') { $modes += 'ConstrainedLanguage' }
+    foreach ($mode in $modes) {
+        $params = @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $file.FullName)
+        $label = $relative
+        if ($mode -eq 'ConstrainedLanguage') {
+            $params += '-ConstrainedLanguage'
+            $label += ' (ConstrainedLanguage)'
         }
-        $matchedSuites += $suitePath
+        Write-Host "==> Running $label ..."
+        $start = Get-Date
+        & $hostPath @params
+        $code = $LASTEXITCODE
+        $elapsed = [int]((Get-Date) - $start).TotalMilliseconds
+        if ($code -eq 0) {
+            $passed++
+            Write-Host "[PASS] $label ($elapsed ms)"
+        }
+        else {
+            $failures += $label
+            Write-Host "[FAIL] $label (exit $code, $elapsed ms)"
+        }
     }
 }
-
-if ($matchedSuites.Count -eq 0) {
-    throw "No test suites matched filter: $Filter"
-}
-
-foreach ($suite in $matchedSuites) {
-    $leaf = Split-Path $suite -Leaf
-    Write-Host "==> Running $leaf ..."
-    & $suite
-    Write-Host "[PASS] $leaf"
-    if ($leaf -in @('Doctor.Tests.ps1', 'Reliability.Tests.ps1')) {
-        $childShell = if ($PSVersionTable.PSEdition -eq 'Core') {
-            if ($env:OS -eq 'Windows_NT') { 'pwsh.exe' } else { 'pwsh' }
-        }
-        else { 'powershell.exe' }
-        Write-Host "==> Running $leaf in ConstrainedLanguage ..."
-        & (Join-Path $PSHOME $childShell) -NoProfile -File $suite -ConstrainedLanguage
-        if ($LASTEXITCODE -ne 0) { throw "ConstrainedLanguage checks failed for $leaf." }
-        Write-Host "[PASS] $leaf (ConstrainedLanguage)"
-    }
-}
-
+if ($passed + $failures.Count -eq 0) { throw "No test suites matched filter: $Filter" }
+$elapsed = [int]((Get-Date) - $started).TotalMilliseconds
+Write-Host "Suite runs: $passed passed, $($failures.Count) failed in $elapsed ms."
+if ($failures.Count) { throw "Failed suites: $($failures -join ', ')" }
 Write-Host 'All smoke checks passed.'

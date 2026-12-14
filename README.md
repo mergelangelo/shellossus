@@ -125,7 +125,7 @@ See [`docs/security.md`](docs/security.md) for the complete boundary matrix, wor
 ├── tests/
 │   ├── smoke.ps1         # Build check + modular suites + ConstrainedLanguage child runs
 │   ├── TestHelpers.ps1   # Shared assertions and temporary workspace harness
-│   └── *.Tests.ps1       # Config, Theme, Tools, Context, Cli, Doctor, Reliability, ConstrainedLanguage
+│   └── **/*.Tests.ps1    # Automatically discovered, isolated test suites
 ├── docs/                 # Canonical documentation (cli, customization, security, architecture)
 └── examples/             # Sample SOUL.md, MEMORY.md, subagent role, prompt template & skill
 ```

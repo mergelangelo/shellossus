@@ -1,0 +1,411 @@
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\..\TestHelpers.ps1"
+
+$envData = New-TestEnvironment
+$testRoot = $envData.TestRoot
+$workspacePath = $envData.Workspace
+
+try {
+    Set-Content -LiteralPath (Join-Path $workspacePath 'hello.txt') -Value 'hello' -Encoding UTF8
+
+    # Agent/tool/API round trip without any network or real key.
+    $script:requests = 0
+    function Invoke-RestMethod {
+        param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction)
+        $script:requests++
+        $payload = $Body | ConvertFrom-Json
+        Assert-True ($Method -eq 'Post') 'Expected POST.'
+        Assert-True ($payload.model -eq 'test-model') 'Wrong model.'
+        if ($script:requests -eq 1) {
+            return @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{
+                content = $null
+                reasoning_content = 'Inspect directory.'
+                tool_calls = @(@{ id = 't1'; type = 'function'; function = @{ name = 'list_files'; arguments = '{"path":"."}' } })
+            } }) }
+        }
+        $last = $payload.messages[-1]
+        Assert-True ($last.role -eq 'tool' -and $last.tool_call_id -eq 't1') 'Missing tool response.'
+        $listing = $last.content | ConvertFrom-Json
+        Assert-True ($listing.entries.Name -contains 'hello.txt') 'Tool result missing file.'
+        return @{ choices = @(@{ finish_reason = 'stop'; message = @{ content = 'Files inspected.' } }) }
+    }
+    function Invoke-WebRequest {
+        param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+        $mockReply = Invoke-RestMethod -Uri $Uri -Method $Method -Headers $Headers -ContentType $ContentType -Body $Body -TimeoutSec $TimeoutSec -ErrorAction $ErrorAction
+        $mockReply | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $OutFile -Encoding UTF8
+    }
+    $state = @{ messages = @(@{ role = 'user'; content = 'List files' }) }
+    Invoke-AgentTurn -State $state -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 3
+    Assert-True ($script:requests -eq 2) 'Expected two API calls.'
+    Assert-True ($state.messages[-1].content -eq 'Files inspected.') 'Missing final answer.'
+
+    # Scoped instructions must reach the model before any parallel writes execute.
+    $scopedDir = Join-Path $workspacePath 'scoped/nested'
+    New-Item -ItemType Directory -Path $scopedDir -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $workspacePath 'scoped/AGENTS.md') -Value 'Scoped parent rule.' -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $scopedDir 'AGENTS.md') -Value 'Scoped child rule.' -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $scopedDir 'input.txt') -Value 'input' -Encoding UTF8
+    $script:scopeStep = 0
+    function Invoke-WebRequest {
+        param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+        $script:scopeStep++
+        $payload = $Body | ConvertFrom-Json
+        if ($script:scopeStep -eq 2) {
+            Assert-True (-not (Test-Path -LiteralPath (Join-Path $scopedDir 'a.txt'))) 'First scoped write happened before instructions were delivered.'
+            Assert-True (-not (Test-Path -LiteralPath (Join-Path $scopedDir 'b.txt'))) 'Second scoped write happened before instructions were delivered.'
+            $notice1 = $payload.messages[-2].content | ConvertFrom-Json
+            $notice2 = $payload.messages[-1].content | ConvertFrom-Json
+            $notice3 = $payload.messages[-3].content | ConvertFrom-Json
+            Assert-True ($notice1.status -eq 'instructions_required' -and $notice2.status -eq 'instructions_required' -and $notice3.status -eq 'instructions_required' -and $notice1.instructions.Contains('Scoped parent rule.') -and $notice1.instructions.Contains('Scoped child rule.')) 'Scoped instructions were not delivered before file reads and writes.'
+        }
+        $message = if ($script:scopeStep -lt 3) {
+            @{ content = $null; tool_calls = @(
+                @{ id = "scope-read-$script:scopeStep"; type = 'function'; function = @{ name = 'read_file'; arguments = '{"path":"scoped/nested/input.txt"}' } },
+                @{ id = "scope-a-$script:scopeStep"; type = 'function'; function = @{ name = 'write_file'; arguments = '{"path":"scoped/nested/a.txt","content":"a"}' } },
+                @{ id = "scope-b-$script:scopeStep"; type = 'function'; function = @{ name = 'write_file'; arguments = '{"path":"scoped/nested/b.txt","content":"b"}' } }
+            ) }
+        } else { @{ content = 'Scoped writes complete.' } }
+        $reason = if ($script:scopeStep -lt 3) { 'tool_calls' } else { 'stop' }
+        @{ choices = @(@{ finish_reason = $reason; message = $message }) } | ConvertTo-Json -Depth 15 -Compress | Set-Content -LiteralPath $OutFile -Encoding UTF8 -NoNewline
+    }
+    $script:AgentPermission = 'AutoEdit'
+    $script:OutputMode = 'json'
+    $scopeState = @{ messages = @(@{ role = 'system'; content = 'sys' }, @{ role = 'user'; content = 'Write files.' }) }
+    Invoke-AgentTurn -State $scopeState -Endpoint 'https://example.invalid' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 4
+    Assert-True ($script:scopeStep -eq 3 -and (Test-Path -LiteralPath (Join-Path $scopedDir 'a.txt')) -and (Test-Path -LiteralPath (Join-Path $scopedDir 'b.txt'))) 'Scoped writes did not complete after instructions.'
+    $script:AgentPermission = 'Ask'
+    $script:OutputMode = 'text'
+    Remove-Item -LiteralPath (Join-Path $workspacePath 'scoped') -Recurse -Force
+
+    # JSON mode (-Mode json) emits only pure JSONL without plain-text tool logs or Read-Host prompts.
+    $capturedHostLines = @()
+    function Write-Host {
+        param([Parameter(Position = 0, ValueFromRemainingArguments = $true)]$Object, [switch]$NoNewline, $ForegroundColor, $BackgroundColor)
+        $text = ($Object | ForEach-Object { [string]$_ }) -join ' '
+        $script:capturedHostLines += $text
+    }
+    $script:OutputMode = 'json'
+    try {
+        $script:capturedHostLines = @()
+        $jsonListCall = @{ id = 'j-list'; function = @{ name = 'list_files'; arguments = '{"path":"."}' } }
+        $jsonListRes = Invoke-AgentTool -Root $workspacePath -Call $jsonListCall | ConvertFrom-Json
+        Assert-True ($null -ne $jsonListRes.entries -and $script:capturedHostLines.Count -eq 0) 'Invoke-AgentTool emitted plain-text Write-Host output in JSON mode.'
+        $script:AgentPermission = 'Ask'
+        $jsonWriteCall = @{ id = 'j-write'; function = @{ name = 'write_file'; arguments = '{"path":"json-blocked.txt","content":"x"}' } }
+        $jsonWriteRes = Invoke-AgentTool -Root $workspacePath -Call $jsonWriteCall | ConvertFrom-Json
+        Assert-True ($jsonWriteRes.status -eq 'cancelled' -and $script:capturedHostLines.Count -eq 0) 'write_file in Ask+JSON mode did not cancel cleanly or emitted plain text.'
+        $script:turnStep = 0
+        function Invoke-WebRequest {
+            param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+            $script:turnStep++
+            if ($script:turnStep -eq 1) {
+                $r = @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{
+                    content = ''
+                    tool_calls = @(@{ id = 'jtc1'; type = 'function'; function = @{ name = 'list_files'; arguments = '{"path":"."}' } })
+                } }) } | ConvertTo-Json -Depth 10 -Compress
+            }
+            else {
+                $r = @{ choices = @(@{ finish_reason = 'stop'; message = @{ content = 'JSON turn complete.' } }) } | ConvertTo-Json -Depth 10 -Compress
+            }
+            Set-Content -LiteralPath $OutFile -Value $r -Encoding UTF8 -NoNewline
+        }
+        $script:capturedHostLines = @()
+        $jsonTurnState = @{ messages = @(@{ role = 'system'; content = 'sys' }, @{ role = 'user'; content = 'go' }) }
+        Invoke-AgentTurn -State $jsonTurnState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 4
+        Assert-True ($script:capturedHostLines.Count -ge 4) 'Invoke-AgentTurn emitted no JSON events in JSON mode.'
+        foreach ($jLine in $script:capturedHostLines) {
+            $parsedEv = $jLine | ConvertFrom-Json -ErrorAction Stop
+            Assert-True ([bool]$parsedEv.type) "Non-JSON event line emitted in JSON mode: $jLine"
+        }
+        Assert-True ($parsedEv.type -eq 'turn_end' -and $parsedEv.status -eq 'completed') 'A direct library turn did not emit its final JSONL event.'
+    }
+    finally {
+        $script:OutputMode = 'text'
+        Remove-Item Function:\Write-Host -ErrorAction SilentlyContinue
+    }
+
+    # Truncated model response (finish_reason=length) is rejected before accepting message or running tools.
+    function Invoke-WebRequest {
+        param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+        $resp = @{ choices = @(@{ finish_reason = 'length'; message = @{
+            content = 'Partial reply...'
+            tool_calls = @(@{ id = 'bad'; type = 'function'; function = @{ name = 'write_file'; arguments = '{"path":"should-not-exist.txt","content":"x"}' } })
+        } }) } | ConvertTo-Json -Depth 10 -Compress
+        Set-Content -LiteralPath $OutFile -Value $resp -Encoding UTF8 -NoNewline
+    }
+    $truncState = @{ messages = @(@{ role = 'user'; content = 'Hi' }) }
+    $lengthThrew = $false
+    try {
+        Invoke-AgentTurn -State $truncState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 2
+    }
+    catch {
+        if ($_.Exception.Message -like '*finish_reason=length*') { $lengthThrew = $true }
+    }
+    Assert-True $lengthThrew 'Truncated response (finish_reason=length) was not rejected.'
+    Assert-True ($truncState.messages.Count -eq 1 -and (-not (Test-Path -LiteralPath (Join-Path $workspacePath 'should-not-exist.txt')))) 'Truncated response modified state or executed tool.'
+    $compactTruncState = @{ messages = @(
+        @{ role = 'system'; content = 'sys' },
+        @{ role = 'user'; content = 'm1' },
+        @{ role = 'assistant'; content = 'm2' },
+        @{ role = 'user'; content = 'm3' },
+        @{ role = 'assistant'; content = 'm4' }
+    ) }
+    $compactLengthThrew = $false
+    try {
+        Invoke-AgentCompact -State $compactTruncState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -KeepRecent 2 | Out-Null
+    }
+    catch {
+        if ($_.Exception.Message -like '*finish_reason=length*') { $compactLengthThrew = $true }
+    }
+    Assert-True ($compactLengthThrew -and $compactTruncState.messages.Count -eq 5) 'Invoke-AgentCompact accepted a truncated summary with finish_reason=length.'
+
+    # MaxSteps default (50), step limit tracking, /continue (Invoke-AgentContinue), and mid-turn auto-compaction.
+    Assert-True ($MaxSteps -eq 50) "Expected default MaxSteps=50, got $MaxSteps."
+    $emptyContState = @{ messages = @(@{ role = 'system'; content = 'sys' }) }
+    Assert-True (-not (Invoke-AgentContinue -State $emptyContState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 2)) 'Invoke-AgentContinue should return false when there is no conversation to continue.'
+
+    $script:contTurnStep = 0
+    function Invoke-WebRequest {
+        param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+        $script:contTurnStep++
+        if ($script:contTurnStep -le 2) {
+            $limVal = $script:contTurnStep * 10
+            $resp = @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{
+                content = ''
+                tool_calls = @(@{ id = "ct-$($script:contTurnStep)"; type = 'function'; function = @{ name = 'list_files'; arguments = "{`"path`":`".`",`"limit`":$limVal}" } })
+            } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        else {
+            $resp = @{ choices = @(@{ finish_reason = 'stop'; message = @{ content = 'Continued and finished.' } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        Set-Content -LiteralPath $OutFile -Value $resp -Encoding UTF8 -NoNewline
+    }
+    $contState = @{ messages = @(@{ role = 'system'; content = 'sys' }, @{ role = 'user'; content = 'Multi-step task' }) }
+    Invoke-AgentTurn -State $contState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 2
+    Assert-True ([bool]$contState.step_limit_reached) 'Expected step_limit_reached=true after hitting step limit.'
+    Assert-True ($contState.messages[-1].role -eq 'tool') 'Expected last message to be tool output when step limit is reached.'
+    $contRes = Invoke-AgentContinue -State $contState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 2
+    Assert-True ($contRes -and (-not $contState.step_limit_reached) -and $contState.messages[-1].content -eq 'Continued and finished.') 'Invoke-AgentContinue failed to resume after step limit.'
+    $userMsgCount = @($contState.messages | Where-Object { $_.role -eq 'user' }).Count
+    Assert-True ($userMsgCount -eq 1) 'Invoke-AgentContinue after tool_calls should not inject a redundant user message.'
+
+    # Invoke-AgentContinue after an assistant stop message appends 'Continue.' user prompt.
+    $contRes2 = Invoke-AgentContinue -State $contState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 2
+    $userMsgsAfter = @($contState.messages | Where-Object { $_.role -eq 'user' })
+    Assert-True ($contRes2 -and $userMsgsAfter.Count -eq 2 -and $userMsgsAfter[-1].content -eq 'Continue.') 'Invoke-AgentContinue after assistant stop should append Continue. user prompt.'
+
+    # Mid-turn proactive auto-compaction when context exceeds compact threshold across steps.
+    $null = Set-AgentContextLimits -WindowSpec '20k' -CompactSpec '15k'
+    $bigFiller = 'X' * 22000
+    $midCompactState = @{
+        messages = @(
+            @{ role = 'system'; content = 'sys' },
+            @{ role = 'user'; content = $bigFiller },
+            @{ role = 'assistant'; content = $bigFiller },
+            @{ role = 'user'; content = 'run step' }
+        )
+    }
+    $script:midStepReq = 0
+    function Invoke-WebRequest {
+        param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+        $parsedBody = $Body | ConvertFrom-Json
+        if ($parsedBody.messages[0].content -like '*context compaction assistant*') {
+            Assert-True ($script:midStepReq -eq 1) 'Expected compaction only after the first chat request.'
+            $resp = @{ choices = @(@{ finish_reason = 'stop'; message = @{ content = "## Goal`nMid-turn compacted." } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        else {
+            $script:midStepReq++
+            if ($script:midStepReq -eq 1) {
+                $resp = @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{
+                    content = 'Y' * 14000
+                    tool_calls = @(@{ id = 'mc-1'; type = 'function'; function = @{ name = 'list_files'; arguments = '{"path":"."}' } })
+                } }) } | ConvertTo-Json -Depth 10 -Compress
+            }
+            else {
+                Assert-True ($parsedBody.messages[1].content.StartsWith('[Compacted Conversation Summary]') -and $parsedBody.messages[-1].tool_call_id -eq 'mc-1') 'Mid-turn compaction did not retain the latest tool exchange.'
+                $resp = @{ choices = @(@{ finish_reason = 'stop'; message = @{ content = 'Done after mid-turn compact.' } }) } | ConvertTo-Json -Depth 10 -Compress
+            }
+        }
+        Set-Content -LiteralPath $OutFile -Value $resp -Encoding UTF8 -NoNewline
+    }
+    Invoke-AgentTurn -State $midCompactState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 3
+    $null = Set-AgentContextLimits -WindowSpec '128k' -CompactSpec '75%'
+    Assert-True ($midCompactState.messages[1].content.StartsWith('[Compacted Conversation Summary]') -and $midCompactState.messages[-1].content -eq 'Done after mid-turn compact.') 'Mid-turn proactive auto-compaction did not trigger inside Invoke-AgentTurn.'
+
+    # Live waiting spinner/timer (Wait-AgentProcessWithSpinner) in text mode vs silent in JSON mode.
+    $script:spinnerLines = @()
+    $script:fakeProc = @{ Id = 0; HasExited = $false; ExitCode = 0 }
+    $script:sleepCount = 0
+    function Write-Host {
+        param([Parameter(Position = 0, ValueFromRemainingArguments = $true)]$Object, [switch]$NoNewline, $ForegroundColor, $BackgroundColor)
+        $text = ($Object | ForEach-Object { [string]$_ }) -join ' '
+        $script:spinnerLines += $text
+    }
+    function Start-Sleep {
+        param($Seconds, $Milliseconds)
+        $script:sleepCount++
+        if ($script:sleepCount -ge 2) { $script:fakeProc.HasExited = $true }
+    }
+    try {
+        $script:OutputMode = 'text'
+        Wait-AgentProcessWithSpinner -Process $script:fakeProc -StatusLabel '[step 1/50] Waiting for test-model' -TimeoutSec 30 -PollMs 10
+        Assert-True ($script:spinnerLines.Count -ge 3) 'Expected spinner frames and clear line in text mode.'
+        Assert-True ([bool]($script:spinnerLines | Where-Object { $_ -like '*Waiting for test-model*' })) 'Spinner did not render status label.'
+        Assert-True ($script:spinnerLines[-1] -match '^\r +\r$') 'Spinner did not clear status line upon completion.'
+
+        $script:spinnerLines = @()
+        $script:sleepCount = 0
+        $script:fakeProc.HasExited = $false
+        $script:OutputMode = 'json'
+        Wait-AgentProcessWithSpinner -Process $script:fakeProc -StatusLabel '[step 1/50] Waiting for test-model' -TimeoutSec 30 -PollMs 10
+        Assert-True ($script:spinnerLines.Count -eq 0) 'Wait-AgentProcessWithSpinner emitted output in JSON mode.'
+    }
+    finally {
+        $script:OutputMode = 'text'
+        Remove-Item Function:\Write-Host -ErrorAction SilentlyContinue
+        Remove-Item Function:\Start-Sleep -ErrorAction SilentlyContinue
+    }
+
+    # Scenario: AutoEdit -> ReadOnly -> Ask synchronization, diagnostics, and real write preview/confirmation in Ask.
+    $script:Diagnostics = $true
+    $script:AgentPermission = 'AutoEdit'
+    $modeSwitchState = @{
+        messages = @(
+            @{ role = 'system'; content = (Build-SystemPrompt -Root $workspacePath -ConfigDir '') }
+        )
+    }
+    $script:modeStep = 0
+    $script:capturedPayloads = @()
+    function Invoke-WebRequest {
+        param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+        $script:modeStep++
+        $parsed = $Body | ConvertFrom-Json
+        $script:capturedPayloads += $parsed
+        if ($script:modeStep -eq 1) {
+            $resp = @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{
+                content = ''
+                tool_calls = @(@{ id = 'ae-w1'; type = 'function'; function = @{ name = 'write_file'; arguments = '{"path":"mode-test.txt","content":"v1-autoedit","overwrite":true}' } })
+            } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        elseif ($script:modeStep -eq 2) {
+            $resp = @{ choices = @(@{ finish_reason = 'stop'; message = @{ content = 'Wrote mode-test.txt in AutoEdit.' } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        elseif ($script:modeStep -eq 3) {
+            $resp = @{ choices = @(@{ finish_reason = 'stop'; message = @{ content = 'Cannot modify files in ReadOnly mode.' } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        elseif ($script:modeStep -eq 4) {
+            $resp = @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{
+                content = ''
+                tool_calls = @(@{ id = 'ask-w1'; type = 'function'; function = @{ name = 'write_file'; arguments = '{"path":"mode-test.txt","content":"v2-ask-confirmed","overwrite":true}' } })
+            } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        else {
+            $resp = @{ choices = @(@{ finish_reason = 'stop'; message = @{ content = 'Updated mode-test.txt after WRITE confirmation.' } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        Set-Content -LiteralPath $OutFile -Value $resp -Encoding UTF8 -NoNewline
+    }
+    function Read-Host {
+        param($Prompt)
+        return 'WRITE'
+    }
+    try {
+        # 1. AutoEdit turn writes file without confirmation.
+        $modeSwitchState.messages += @{ role = 'user'; content = 'Create mode-test.txt' }
+        Invoke-AgentTurn -State $modeSwitchState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 4
+        Assert-True ((Get-Content -LiteralPath (Join-Path $workspacePath 'mode-test.txt') -Raw -Encoding UTF8) -eq 'v1-autoedit') 'AutoEdit write failed.'
+        Assert-True ($modeSwitchState.last_diagnostics.permission -eq 'AutoEdit' -and ($modeSwitchState.last_diagnostics.tools -contains 'write_file')) 'Diagnostics did not record AutoEdit capabilities.'
+
+        # 2. Switch to ReadOnly: tools and system prompt must exclude write_file/edit_file/run_command.
+        $script:AgentPermission = 'ReadOnly'
+        Sync-AgentCapabilities -State $modeSwitchState -RecordTransition | Out-Null
+        $modeSwitchState.messages += @{ role = 'user'; content = 'Update mode-test.txt in ReadOnly' }
+        Invoke-AgentTurn -State $modeSwitchState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 4
+        $roPayload = $script:capturedPayloads[2]
+        $roToolNames = @($roPayload.tools | ForEach-Object { $_.function.name })
+        Assert-True ($roToolNames.Count -eq 10 -and ($roToolNames -contains 'memory') -and ($roToolNames -contains 'ask_user') -and ($roToolNames -contains 'todo') -and ($roToolNames -notcontains 'write_file') -and ($roToolNames -contains 'fetch_url') -and ($roToolNames -contains 'web_search') -and ($roToolNames -contains 'run_agent') -and $roPayload.messages[0].content.Contains('Permission mode: ReadOnly.')) 'ReadOnly turn payload was out of sync with active permission.'
+
+        # 3. Switch to Ask: write_file is restored, transition notice replaces ReadOnly notice, and real write with WRITE confirmation succeeds.
+        $script:AgentPermission = 'Ask'
+        Sync-AgentCapabilities -State $modeSwitchState -RecordTransition | Out-Null
+        $modeSwitchState.messages += @{ role = 'user'; content = 'Now update mode-test.txt in Ask mode' }
+        Invoke-AgentTurn -State $modeSwitchState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 4
+        $askPayload = $script:capturedPayloads[3]
+        $askToolNames = @($askPayload.tools | ForEach-Object { $_.function.name })
+        $capNoticesInAsk = @($askPayload.messages | Where-Object { $_.role -eq 'user' -and ([string]$_.content).StartsWith('[Capability State Change]') })
+        Assert-True (($askToolNames -contains 'write_file') -and $askPayload.messages[0].content.Contains('Permission mode: Ask.') -and $capNoticesInAsk.Count -eq 1 -and $capNoticesInAsk[0].content.Contains('Permission mode is now Ask.')) 'Ask turn payload did not synchronize tools, system prompt, or single transition notice.'
+        Assert-True ((Get-Content -LiteralPath (Join-Path $workspacePath 'mode-test.txt') -Raw -Encoding UTF8) -eq 'v2-ask-confirmed') 'Ask mode turn did not perform real confirmed write.'
+    }
+    finally {
+        $script:Diagnostics = $false
+        $script:AgentPermission = 'Ask'
+        Remove-Item Function:\Read-Host -ErrorAction SilentlyContinue
+    }
+
+    # Repetition / loop detector:
+    # (a) Read -> Edit -> Read is allowed because edit mutates workspace state.
+    $script:AgentPermission = 'AutoEdit'
+    Set-Content -LiteralPath (Join-Path $workspacePath 'loop-check.txt') -Value 'before' -Encoding UTF8 -NoNewline
+    $script:rerStep = 0
+    function Invoke-WebRequest {
+        param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+        $script:rerStep++
+        if ($script:rerStep -eq 1) {
+            $resp = @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{
+                content = ''
+                tool_calls = @(@{ id = 'r1'; type = 'function'; function = @{ name = 'read_file'; arguments = '{"path":"loop-check.txt"}' } })
+            } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        elseif ($script:rerStep -eq 2) {
+            $resp = @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{
+                content = ''
+                tool_calls = @(@{ id = 'e1'; type = 'function'; function = @{ name = 'edit_file'; arguments = '{"path":"loop-check.txt","old_text":"before","new_text":"after"}' } })
+            } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        elseif ($script:rerStep -eq 3) {
+            $resp = @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{
+                content = ''
+                tool_calls = @(@{ id = 'r2'; type = 'function'; function = @{ name = 'read_file'; arguments = '{"path":"loop-check.txt"}' } })
+            } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        else {
+            $resp = @{ choices = @(@{ finish_reason = 'stop'; message = @{ content = 'Read-Edit-Read completed.' } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        Set-Content -LiteralPath $OutFile -Value $resp -Encoding UTF8 -NoNewline
+    }
+    $rerState = @{ messages = @(@{ role = 'system'; content = 'sys' }, @{ role = 'user'; content = 'edit and verify' }) }
+    Invoke-AgentTurn -State $rerState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 6 -MaxRepeatCalls 2
+    Assert-True ((-not $rerState.loop_detected) -and $rerState.messages[-1].content -eq 'Read-Edit-Read completed.') 'Read after edit was falsely flagged as a loop.'
+
+    # (b) Repeated identical calls without state change warn first, then stop turn cleanly while preserving earlier edits.
+    $script:loopStep = 0
+    function Invoke-WebRequest {
+        param($Uri, $Method, $Headers, $ContentType, $Body, $TimeoutSec, $ErrorAction, [switch]$UseBasicParsing, $OutFile)
+        $script:loopStep++
+        if ($script:loopStep -eq 1) {
+            $resp = @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{
+                content = ''
+                tool_calls = @(@{ id = 'lw-1'; type = 'function'; function = @{ name = 'write_file'; arguments = '{"path":"preserved-edit.txt","content":"keep-me","overwrite":true}' } })
+            } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        else {
+            $resp = @{ choices = @(@{ finish_reason = 'tool_calls'; message = @{
+                content = ''
+                tool_calls = @(@{ id = "lr-$($script:loopStep)"; type = 'function'; function = @{ name = 'read_file'; arguments = '{"path":"loop-check.txt"}' } })
+            } }) } | ConvertTo-Json -Depth 10 -Compress
+        }
+        Set-Content -LiteralPath $OutFile -Value $resp -Encoding UTF8 -NoNewline
+    }
+    $loopState = @{ messages = @(@{ role = 'system'; content = 'sys' }, @{ role = 'user'; content = 'loop test' }) }
+    Invoke-AgentTurn -State $loopState -Endpoint 'https://example.invalid/v1/chat/completions' -ModelId 'test-model' -ApiKey 'fake' -Root $workspacePath -Steps 10
+    Assert-True ([bool]$loopState.loop_detected -and $loopState.repeated_tool -eq 'read_file') 'Repetition detector did not stop identical tool loop.'
+    Assert-True ($script:loopStep -eq 5) "Expected loop to stop on 4th identical read_file call (step 5 total with default MaxRepeatCalls=3), got $($script:loopStep)."
+    $toolOutputs = @($loopState.messages | Where-Object { $_.role -eq 'tool' } | ForEach-Object { $_.content | ConvertFrom-Json })
+    Assert-True ($toolOutputs[3].status -eq 'repeated_call_warning' -and $toolOutputs[4].status -eq 'loop_detected') 'Expected repeated_call_warning on 3rd identical call followed by loop_detected on 4th.'
+    Assert-True ((Test-Path -LiteralPath (Join-Path $workspacePath 'preserved-edit.txt')) -and ((Get-Content -LiteralPath (Join-Path $workspacePath 'preserved-edit.txt') -Raw -Encoding UTF8) -eq 'keep-me')) 'Earlier completed write in turn was lost when loop stopped.'
+    Assert-True (Test-ValidConversationBoundary -Messages $loopState.messages) 'Conversation boundary invalid after loop stop.'
+    $script:AgentPermission = 'Ask'
+}
+finally {
+    Stop-AgentPersistentHttpWorker
+    Remove-TestEnvironment -Env $envData
+}
