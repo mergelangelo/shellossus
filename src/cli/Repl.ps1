@@ -41,7 +41,8 @@ function Resolve-ReplCommandAlias {
 function Format-TuiStatusCard {
     param($State, [string]$Model, [int]$MaxSteps = 50, [string]$SessionFile = '', [int]$UndoCount = 0)
     $w = Get-TerminalWidth
-    $st = Get-ContextStats -State $State
+    $st = Get-ContextStats -State $State -ModelId $Model
+    $reserveLabel = if ($st.input_limit -le 0) { 'no room for input' } else { "$($st.reply_reserve) tokens" }
     $inTok = if ($State -and $State.usage_input_tokens) { [int]$State.usage_input_tokens } else { 0 }
     $outTok = if ($State -and $State.usage_output_tokens) { [int]$State.usage_output_tokens } else { 0 }
     $nmInfo = if ($State -and $State.session_name) { [string]$State.session_name } else { '(unnamed)' }
@@ -55,7 +56,7 @@ function Format-TuiStatusCard {
     $body = @(
         ($script:Gm.Grey1 + 'Model:       ' + $script:Gm.Fg1 + (Format-TuiText $Model) + $script:Gm.Grey1 + " (reasoning: view=$($script:ShowReasoning), effort=$effLabel) | Timeout: $($script:RequestTimeoutSec)s" + $script:Gm.Reset),
         ($script:Gm.Grey1 + 'Permission:  ' + (Format-PermissionBadge -Permission $script:AgentPermission) + $script:Gm.Grey1 + " | Theme: $($script:ActiveTheme)$(if ($script:NoColor) { ' (no-color)' }) | MaxSteps: $MaxSteps | Undo stack: $UndoCount" + $script:Gm.Reset),
-        ($script:Gm.Grey1 + 'Context:     ' + (Format-ContextGauge -Tokens $st.est_tokens -MaxTokens $st.context_window_tokens -CompactTokens $st.compact_threshold_tokens -Width 12) + $script:Gm.Grey1 + " | Auto-compact: $compLabel | Msgs: $($st.messages)" + $script:Gm.Reset),
+        ($script:Gm.Grey1 + 'Context:     ' + (Format-ContextGauge -Tokens $st.request_tokens -MaxTokens $st.context_window_tokens -CompactTokens $st.compact_threshold_tokens -Width 12) + $script:Gm.Grey1 + " | Reply: $reserveLabel | Auto-compact: $compLabel | Msgs: $($st.messages)" + $script:Gm.Reset),
         ($script:Gm.Grey1 + 'API Tokens:  ' + $script:Gm.Aqua + "in=$inTok out=$outTok" + $script:Gm.Grey1 + " (total=$(Format-TokenCount -Tokens ($inTok + $outTok)))" + $script:Gm.Reset),
         ($script:Gm.Grey1 + 'Session:     ' + $script:Gm.Fg + "$(Format-TuiText $State.session_id) " + $script:Gm.Grey1 + "| Name: $(Format-TuiText $nmInfo) | Leaf: $(Format-TuiText $leafInfo)" + $script:Gm.Reset),
         ($script:Gm.Grey1 + 'File:        ' + $script:Gm.Grey2 + (Format-TuiText $sessFileStr) + $script:Gm.Reset),

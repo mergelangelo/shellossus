@@ -338,7 +338,7 @@ function Format-TuiStatusBar {
     $lineTop = $script:Gm.Grey0 + $script:Box.TL + $script:Box.H + $script:Gm.Reset + $topTitle + $script:Gm.Grey0 + ($script:Box.H * $topDashes) + $script:Box.TR + $script:Gm.Reset
 
     $stBar = if (Get-Command -Name 'Get-ContextStats' -ErrorAction SilentlyContinue) {
-        Get-ContextStats -State $State
+        Get-ContextStats -State $State -ModelId $Model
     }
     else {
         $cTmp = 0
@@ -347,13 +347,13 @@ function Format-TuiStatusBar {
                 if ($m.content) { $cTmp += ([string]$m.content).Length }
             }
         }
-        @{ est_tokens = [int](($cTmp + 3) / 4); context_window_tokens = 128000; compact_threshold_tokens = 96000 }
+        @{ request_tokens = [int](($cTmp + 3) / 4); context_window_tokens = 128000; compact_threshold_tokens = 96000 }
     }
     $effStr = if ($script:ReasoningEffort) { ':' + $script:ReasoningEffort } elseif ($script:ShowReasoning -eq 'hide') { ':hide' } else { '' }
     $modelSeg = $script:Gm.Fg1 + (Format-TuiText $Model) + $script:Gm.Grey1 + $effStr + $script:Gm.Reset
     $permSeg = Format-PermissionBadge -Permission $script:AgentPermission
     $gaugeW = if ($innerW -lt 90) { 4 } else { 8 }
-    $gaugeSeg = Format-ContextGauge -Tokens $stBar.est_tokens -MaxTokens $stBar.context_window_tokens -CompactTokens $stBar.compact_threshold_tokens -Width $gaugeW
+    $gaugeSeg = Format-ContextGauge -Tokens $stBar.request_tokens -MaxTokens $stBar.context_window_tokens -CompactTokens $stBar.compact_threshold_tokens -Width $gaugeW
     $inTok = if ($State -and $State.usage_input_tokens) { [int]$State.usage_input_tokens } else { 0 }
     $outTok = if ($State -and $State.usage_output_tokens) { [int]$State.usage_output_tokens } else { 0 }
     $tokSeg = if (($inTok + $outTok) -gt 0) {

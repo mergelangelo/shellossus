@@ -70,7 +70,7 @@ function Get-MessageEstimatedTokens {
     return [int](($chars + 3) / 4)
 }
 
-function Get-ContextStats {
+function Get-AgentHistoryStats {
     param($State)
     $chars = 0
     $msgCount = 0
@@ -105,4 +105,14 @@ function Get-ContextStats {
         usage_output_tokens = $usageOut
         usage_total_tokens = ($usageIn + $usageOut)
     }
+}
+
+function Get-ContextStats {
+    param($State, [string]$ModelId)
+    $stats = Get-AgentHistoryStats -State $State
+    $budget = Measure-AgentTurnRequest -State $State -ModelId $ModelId -Tools @(Get-AgentTools) -HistoryStats $stats
+    foreach ($key in 'request_tokens', 'reply_reserve', 'input_limit') {
+        $stats[$key] = $budget[$key]
+    }
+    return $stats
 }

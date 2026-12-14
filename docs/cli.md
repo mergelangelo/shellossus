@@ -116,7 +116,7 @@ Commands marked with *(picker)* open an interactive TUI selector when called wit
 | `/theme [id]` | `/th` | *(picker)* Switch 24-bit color theme. |
 | `/context [win] [comp]` | `/ctx` | *(picker)* Set context window and auto-compaction threshold (e.g. `/ctx 128k 80k` or `/ctx 128k 70%`). |
 | `/reasoning [opt]` | `/thinking` | *(picker)* View mode (`compact`, `full`, `hide`) or API effort (`low`, `medium`, `high`, `default`). |
-| `/status` | `/s`, `/tokens`, `/session` | Display active model, permission badge, context gauge, token usage, session leaf, and tools. |
+| `/status` | `/s`, `/tokens`, `/session` | Display active model, permission badge, estimated request size (including tools and message overhead), reply reserve, reported token usage, session leaf, and tools. |
 | `/diagnostics [on\|off]` | — | Show or toggle pre-request capability diagnostics. |
 | `/doctor` | — | Run runtime, endpoint, model catalog, and session storage checks in-place. |
 | `/mascot` | — | Render the pixel mascot card. |

@@ -7,8 +7,8 @@ function Get-AgentRequestEstimatedTokens {
     return [int](((Get-AgentUtf8TextSize $Body) + 3) / 4) + (4 * $MessageCount) + 16
 }
 
-function New-AgentTurnRequest {
-    param($State, [string]$Endpoint, [string]$ModelId, [string]$ApiKey, [array]$Tools, [switch]$RecoverOverflow)
+function Measure-AgentTurnRequest {
+    param($State, [string]$ModelId, [array]$Tools, $HistoryStats = $null)
     $useStreamOptions = [bool]($script:StreamRequests -and $script:StreamIncludeUsageSupported)
     $request = @{
         model = $ModelId
@@ -23,7 +23,8 @@ function New-AgentTurnRequest {
     $body = $request | ConvertTo-Json -Depth 40 -Compress
     $estimated = Get-AgentRequestEstimatedTokens -Body $body -MessageCount $request.messages.Count
     if ($State.last_prompt_tokens -gt 0) {
-        $measuredEstimate = (Get-ContextStats -State $State).est_tokens
+        if (-not $HistoryStats) { $HistoryStats = Get-AgentHistoryStats -State $State }
+        $measuredEstimate = $HistoryStats.est_tokens
         if ($measuredEstimate -gt $estimated) { $estimated = $measuredEstimate }
     }
     $window = $script:ContextWindowTokens
@@ -31,11 +32,30 @@ function New-AgentTurnRequest {
     if ($reserve -gt 4096) { $reserve = 4096 }
     if ($script:MaxOutputTokens -gt 0) {
         $reserve = [int]$script:MaxOutputTokens
-        if ($reserve -ge $window) {
-            throw "MaxTokens ($reserve) leaves no room for input in the $window-token context window. Reduce MaxTokens or increase ContextWindow."
-        }
     }
-    $inputLimit = $window - $reserve
+    return @{
+        body = $body
+        request = $request
+        request_tokens = $estimated
+        reply_reserve = $reserve
+        input_limit = $window - $reserve
+        used_stream_options = $useStreamOptions
+    }
+}
+
+function New-AgentTurnRequest {
+    param($State, [string]$Endpoint, [string]$ModelId, [string]$ApiKey, [array]$Tools, [switch]$RecoverOverflow)
+    $budget = Measure-AgentTurnRequest -State $State -ModelId $ModelId -Tools $Tools
+    $window = $script:ContextWindowTokens
+    $reserve = $budget.reply_reserve
+    if ($reserve -ge $window) {
+        throw "MaxTokens ($reserve) leaves no room for input in the $window-token context window. Reduce MaxTokens or increase ContextWindow."
+    }
+    $body = $budget.body
+    $request = $budget.request
+    $estimated = $budget.request_tokens
+    $inputLimit = $budget.input_limit
+    $useStreamOptions = $budget.used_stream_options
     $overBudget = $estimated -gt $inputLimit
     $advice = 'Shorten the prompt, attachments or tool output, reduce enabled tools, or use a larger context window if the model supports it.'
     if ($script:MaxOutputTokens -gt 0) { $advice += ' You can also reduce MaxTokens.' }
